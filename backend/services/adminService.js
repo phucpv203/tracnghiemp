@@ -141,9 +141,10 @@ export async function createCourse(data) {
   const required_points = Number(data.requiredScore || 0);
   const description = data.description || '';
   const question_type = data.questionType === 'fill' ? 'fill' : 'choice';
+  const is_hidden = Boolean(data.isHidden);
   const result = await query(
-    'INSERT INTO courses(title, slug, description, required_points, question_type) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-    [data.title, slug, description, required_points, question_type]
+    'INSERT INTO courses(title, slug, description, required_points, question_type, is_hidden) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+    [data.title, slug, description, required_points, question_type, is_hidden]
   );
   return result.rows[0];
 }
@@ -168,6 +169,10 @@ export async function updateCourse(id, data) {
   if (data.questionType !== undefined) {
     updates.push(`question_type = $${index++}`);
     values.push(data.questionType === 'fill' ? 'fill' : 'choice');
+  }
+  if (data.isHidden !== undefined) {
+    updates.push(`is_hidden = $${index++}`);
+    values.push(Boolean(data.isHidden));
   }
 
   if (!updates.length) return null;

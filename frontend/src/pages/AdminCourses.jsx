@@ -14,7 +14,7 @@ export default function AdminCourses() {
   const navigate = useNavigate();
   const [courses, setCourses] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [newCourse, setNewCourse] = useState({ title: '', description: '', requiredScore: 20, questionType: 'choice' });
+  const [newCourse, setNewCourse] = useState({ title: '', description: '', requiredScore: 20, questionType: 'choice', isHidden: false });
   const [uploadCourseId, setUploadCourseId] = useState('');
   const [uploadFile, setUploadFile] = useState(null);
   const [importMessage, setImportMessage] = useState('');
@@ -36,9 +36,9 @@ export default function AdminCourses() {
   };
 
   const create = async () => {
-    const res = await apiService.createCourse(newCourse);
+    const res = await apiService.createCourse({ ...newCourse, is_hidden: newCourse.isHidden });
     setCourses((s) => [...s, res.course]);
-    setNewCourse({ title: '', description: '', requiredScore: 20, questionType: 'choice' });
+    setNewCourse({ title: '', description: '', requiredScore: 20, questionType: 'choice', isHidden: false });
     setToast({ message: 'Đã tạo môn học mới!', type: 'success' });
     setTimeout(() => setToast(null), 3000);
   };
@@ -48,7 +48,8 @@ export default function AdminCourses() {
     const description = document.getElementById(`description-${id}`).value;
     const requiredScore = Number(document.getElementById(`required-${id}`).value);
     const questionType = document.getElementById(`qtype-${id}`).value;
-    const res = await apiService.updateCourse(id, { title, description, requiredScore, questionType });
+    const is_hidden = Boolean(document.getElementById(`hidden-${id}`).checked);
+    const res = await apiService.updateCourse(id, { title, description, requiredScore, questionType, is_hidden });
     setCourses((s) => s.map((c) => (c.id === id ? res.course : c)));
     setToast({ message: 'Đã cập nhật môn học!', type: 'success' });
     setTimeout(() => setToast(null), 3000);
@@ -88,6 +89,19 @@ export default function AdminCourses() {
       setTimeout(() => setToast(null), 3000);
     } finally {
       setDeletingCourseId(null);
+    }
+  };
+
+  const toggleCourseHidden = async (courseId, currentHidden) => {
+    const newHidden = !currentHidden;
+    try {
+      await apiService.updateCourse(courseId, { is_hidden: newHidden });
+      setCourses((s) => s.map((c) => (c.id === courseId ? { ...c, is_hidden: newHidden } : c)));
+      setToast({ message: `Đã ${newHidden ? 'ẩn' : 'hiện'} môn học.`, type: 'success' });
+      setTimeout(() => setToast(null), 3000);
+    } catch (err) {
+      setToast({ message: err.message || 'Lỗi khi cập nhật trạng thái môn học.', type: 'error' });
+      setTimeout(() => setToast(null), 3000);
     }
   };
 
@@ -152,6 +166,16 @@ export default function AdminCourses() {
                 <option value="fill">Điền đáp án (xem hình)</option>
               </select>
             </div>
+            <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={newCourse.isHidden}
+                onChange={(e) => setNewCourse((s) => ({ ...s, isHidden: e.target.checked }))}
+                className="sr-only"
+              />
+              <span className={`inline-block w-4 h-4 rounded border transition-colors ${newCourse.isHidden ? 'bg-danger-500 border-danger-500' : 'border-slate-300 dark:border-slate-500'}`} />
+              Ẩn môn học
+            </label>
             <Button variant="success" onClick={create}>
               <Plus size={16} weight="bold" />
               Tạo môn học
@@ -229,6 +253,23 @@ export default function AdminCourses() {
                   <BookOpen size={12} weight="bold" />
                   {c.question_type === 'fill' ? 'Điền đáp án' : 'Trắc nghiệm'}
                 </span>
+              </div>
+              <div className="flex items-center gap-3 pl-1">
+                <label className={`inline-flex items-center gap-1.5 cursor-pointer px-2 py-1 rounded-full text-xs font-semibold border ${
+                  c.is_hidden
+                    ? 'bg-danger-100 dark:bg-danger-900/40 text-danger-700 dark:text-danger-400 border-danger-200 dark:border-danger-800'
+                    : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-600'
+                }`}>
+                  <input
+                    id={`hidden-${c.id}`}
+                    type="checkbox"
+                    checked={!!c.is_hidden}
+                    onChange={() => toggleCourseHidden(c.id, !!c.is_hidden)}
+                    className="sr-only"
+                  />
+                  <span className={`w-4 h-4 rounded border transition-colors ${c.is_hidden ? 'bg-danger-500 border-danger-500' : 'border-slate-300 dark:border-slate-500'}`} />
+                  {c.is_hidden ? 'Ẩn' : 'Hiện'}
+                </label>
               </div>
               <Button
                 size="sm"

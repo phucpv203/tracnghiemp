@@ -17,6 +17,7 @@ CREATE TABLE courses (
   slug VARCHAR(255) NOT NULL UNIQUE,
   description TEXT NOT NULL DEFAULT '',
   required_points NUMERIC(10,2) NOT NULL DEFAULT 0,
+  is_hidden BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
