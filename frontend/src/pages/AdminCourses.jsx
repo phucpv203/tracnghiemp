@@ -14,7 +14,7 @@ export default function AdminCourses() {
   const navigate = useNavigate();
   const [courses, setCourses] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [newCourse, setNewCourse] = useState({ title: '', description: '', requiredScore: 20, questionType: 'choice', isHidden: false });
+  const [newCourse, setNewCourse] = useState({ title: '', description: '', requiredScore: 20, questionType: 'choice', is_hidden: false });
   const [uploadCourseId, setUploadCourseId] = useState('');
   const [uploadFile, setUploadFile] = useState(null);
   const [importMessage, setImportMessage] = useState('');
@@ -36,9 +36,9 @@ export default function AdminCourses() {
   };
 
   const create = async () => {
-    const res = await apiService.createCourse({ ...newCourse, is_hidden: newCourse.isHidden });
+    const res = await apiService.createCourse({ ...newCourse, is_hidden: newCourse.is_hidden });
     setCourses((s) => [...s, res.course]);
-    setNewCourse({ title: '', description: '', requiredScore: 20, questionType: 'choice', isHidden: false });
+    setNewCourse({ title: '', description: '', requiredScore: 20, questionType: 'choice', is_hidden: false });
     setToast({ message: 'Đã tạo môn học mới!', type: 'success' });
     setTimeout(() => setToast(null), 3000);
   };
@@ -169,11 +169,11 @@ export default function AdminCourses() {
             <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400 cursor-pointer">
               <input
                 type="checkbox"
-                checked={newCourse.isHidden}
-                onChange={(e) => setNewCourse((s) => ({ ...s, isHidden: e.target.checked }))}
+                checked={newCourse.is_hidden}
+                onChange={(e) => setNewCourse((s) => ({ ...s, is_hidden: e.target.checked }))}
                 className="sr-only"
               />
-              <span className={`inline-block w-4 h-4 rounded border transition-colors ${newCourse.isHidden ? 'bg-danger-500 border-danger-500' : 'border-slate-300 dark:border-slate-500'}`} />
+              <span className={`inline-block w-4 h-4 rounded border transition-colors ${newCourse.is_hidden ? 'bg-danger-500 border-danger-500' : 'border-slate-300 dark:border-slate-500'}`} />
               Ẩn môn học
             </label>
             <Button variant="success" onClick={create}>
