@@ -26,7 +26,7 @@ const router = Router();
  */
 router.get('/', async (req, res) => {
   try {
-    const result = await query('SELECT * FROM courses ORDER BY id');
+    const result = await query('SELECT * FROM courses WHERE is_hidden = false ORDER BY id');
     res.json({ items: result.rows });
   } catch (error) {
     res.status(500).json({ message: error.message });
