@@ -56,6 +56,21 @@ function validateEmail(email) {
   }
 }
 
+function createDeviceConflictError(email, existingDevice) {
+  const deviceTypeLabel = existingDevice.device_type === 'mobile' ? 'điện thoại' : 'máy tính';
+  const error = new Error(
+    `Tài khoản đang được dùng trên "${existingDevice.device_name}" (${deviceTypeLabel}). Bạn có muốn thay thế thiết bị này để đăng nhập không?`
+  );
+  error.code = 'DEVICE_CONFLICT';
+  error.email = email;
+  error.existingDevice = {
+    deviceId: existingDevice.device_id,
+    deviceName: existingDevice.device_name,
+    deviceType: existingDevice.device_type,
+  };
+  return error;
+}
+
 export async function registerUser({ name, email, password }) {
   // Kiểm tra định dạng email
   validateEmail(email);
@@ -118,14 +133,7 @@ export async function loginUser({ email, password, deviceId, deviceName }) {
           await createOrUpdateDevice(user.id, deviceId, deviceName || 'Unknown device');
         } else {
           // Khác device cùng loại → báo conflict
-          const err = new Error(`Tài khoản đang được dùng trên "${existingDevice.device_name}" (${deviceType === 'mobile' ? 'điện thoại' : 'máy tính'}). Bạn có muốn thay thế thiết bị này để đăng nhập không?`);
-          err.code = 'DEVICE_CONFLICT';
-          err.existingDevice = {
-            deviceId: existingDevice.device_id,
-            deviceName: existingDevice.device_name,
-            deviceType: existingDevice.device_type,
-          };
-          throw err;
+          throw createDeviceConflictError(user.email, existingDevice);
         }
       } else {
         // Chưa có device cùng loại → tạo mới (hoặc thay thế nếu đã có device khác loại)
@@ -202,6 +210,37 @@ function getGoogleClient() {
   return googleClient;
 }
 
+async function verifyGoogleIdToken(idToken) {
+  const client = getGoogleClient();
+  if (!client) {
+    throw new Error('Google login chưa được cấu hình.');
+  }
+
+  let ticket;
+  try {
+    ticket = await client.verifyIdToken({
+      idToken,
+      audience: GOOGLE_CLIENT_ID,
+    });
+  } catch {
+    const error = new Error('Google token không hợp lệ hoặc đã hết hạn.');
+    error.code = 'INVALID_GOOGLE_TOKEN';
+    throw error;
+  }
+  const payload = ticket.getPayload();
+  if (!payload?.email) {
+    const error = new Error('Không thể lấy email từ tài khoản Google.');
+    error.code = 'INVALID_GOOGLE_TOKEN';
+    throw error;
+  }
+  return payload;
+}
+
+export async function getGoogleEmailFromIdToken(idToken) {
+  const payload = await verifyGoogleIdToken(idToken);
+  return payload.email;
+}
+
 /**
  * Đăng nhập / đăng ký bằng Google
  * - Verify idToken từ Google
@@ -210,23 +249,9 @@ function getGoogleClient() {
  * - user tự động verified (vì Google đã xác thực)
  */
 export async function loginWithGoogle({ idToken, deviceId, deviceName }) {
-  const client = getGoogleClient();
-  if (!client) {
-    throw new Error('Google login chưa được cấu hình.');
-  }
-
-  // Verify token
-  const ticket = await client.verifyIdToken({
-    idToken,
-    audience: GOOGLE_CLIENT_ID,
-  });
-  const payload = ticket.getPayload();
+  const payload = await verifyGoogleIdToken(idToken);
   const googleEmail = payload.email;
   const googleName = payload.name || payload.email.split('@')[0];
-
-  if (!googleEmail) {
-    throw new Error('Không thể lấy email từ tài khoản Google.');
-  }
 
   // Kiểm tra user đã tồn tại chưa
   let result = await query('SELECT id, name, email, role, points FROM users WHERE email = $1', [googleEmail]);
@@ -250,11 +275,12 @@ export async function loginWithGoogle({ idToken, deviceId, deviceName }) {
   if (user.role !== 'admin') {
     const hasDevices = await checkDevicesTable();
     if (hasDevices && deviceId) {
-      try {
-        await createOrUpdateDevice(user.id, deviceId, deviceName || 'Unknown device');
-      } catch (_) {
-        // Bỏ qua lỗi device
+      const deviceType = detectDeviceType(deviceName);
+      const existingDevice = await getDeviceByUserIdAndType(user.id, deviceType);
+      if (existingDevice && existingDevice.device_id !== deviceId) {
+        throw createDeviceConflictError(user.email, existingDevice);
       }
+      await createOrUpdateDevice(user.id, deviceId, deviceName || 'Unknown device');
     }
   }
 

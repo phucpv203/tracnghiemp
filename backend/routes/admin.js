@@ -72,6 +72,13 @@ router.get('/users/:id/devices', async (req, res) => {
 
 router.delete('/users/:id/devices/:deviceId', async (req, res) => {
   try {
+    const userId = Number(req.params.id);
+    const deviceId = Number(req.params.deviceId);
+    if (!Number.isInteger(userId) || userId <= 0 ||
+        !Number.isInteger(deviceId) || deviceId <= 0) {
+      return res.status(400).json({ message: 'Tham số người dùng hoặc thiết bị không hợp lệ.' });
+    }
+
     const result = await deleteUserDevice(req.params.id, req.params.deviceId);
     if (!result) return res.status(404).json({ message: 'Device not found' });
     res.json({ message: 'Đã xoá thiết bị thành công.' });

@@ -82,7 +82,11 @@ async function request(path, options = {}) {
       throw err;
     }
 
-    throw new Error(errorData?.message || `API ${response.status}: ${response.statusText}`);
+    const error = new Error(errorData?.message || `API ${response.status}: ${response.statusText}`);
+    if (errorData?.code) error.code = errorData.code;
+    if (errorData?.email) error.email = errorData.email;
+    if (errorData?.existingDevice) error.existingDevice = errorData.existingDevice;
+    throw error;
   }
 
   return response.json();

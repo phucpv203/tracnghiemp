@@ -382,17 +382,28 @@ export async function deleteUser(id) {
 
 export async function getUserDevices(userId) {
   const result = await query(
-    'SELECT id, device_id, device_name, created_at, updated_at FROM user_devices WHERE user_id = $1 ORDER BY created_at DESC',
+    'SELECT id, device_id, device_name, device_type, created_at, updated_at FROM user_devices WHERE user_id = $1 ORDER BY created_at DESC',
     [Number(userId)]
   );
   return result.rows;
 }
 
 export async function deleteUserDevice(userId, deviceId) {
-  const existing = await query('SELECT id FROM user_devices WHERE id = $1 AND user_id = $2', [Number(deviceId), Number(userId)]);
-  if (!existing.rows.length) return null;
-  await query('DELETE FROM user_devices WHERE id = $1 AND user_id = $2', [Number(deviceId), Number(userId)]);
-  return { id: Number(deviceId), deleted: true };
+  const numericUserId = Number(userId);
+  const numericDeviceId = Number(deviceId);
+
+  if (!Number.isInteger(numericUserId) || numericUserId <= 0 ||
+      !Number.isInteger(numericDeviceId) || numericDeviceId <= 0) {
+    return null;
+  }
+
+  const result = await query(
+    'DELETE FROM user_devices WHERE id = $1 AND user_id = $2 RETURNING id',
+    [numericDeviceId, numericUserId]
+  );
+
+  if (!result.rows.length) return null;
+  return { id: result.rows[0].id, deleted: true };
 }
 
 export async function updateUserProgress(userId, courseId, data) {

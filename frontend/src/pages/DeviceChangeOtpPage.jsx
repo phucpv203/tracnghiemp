@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useContext } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { apiService } from '../services/apiService';
 import { deviceService } from '../services/deviceService';
@@ -9,7 +9,7 @@ import { WarningCircle, CheckCircle, ArrowLeft } from '@phosphor-icons/react';
 export default function DeviceChangeOtpPage() {
   const location = useLocation();
   const initialData = location.state || {};
-  const { email, password, existingDeviceName } = initialData;
+  const { email, password, idToken, existingDeviceName } = initialData;
 
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [error, setError] = useState('');
@@ -17,7 +17,7 @@ export default function DeviceChangeOtpPage() {
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [sending, setSending] = useState(false);
-  const [step, setStep] = useState(email && password ? 'confirm' : 'email');
+  const [step, setStep] = useState(email && (password || idToken) ? 'confirm' : 'email');
   const [emailInput, setEmailInput] = useState(email || '');
   const [passwordInput, setPasswordInput] = useState(password || '');
   const [remainingDays, setRemainingDays] = useState(0);
@@ -46,14 +46,15 @@ export default function DeviceChangeOtpPage() {
     event?.preventDefault();
     const errors = {};
     if (!emailInput.trim()) errors.email = 'Vui lòng nhập email';
-    if (!passwordInput.trim()) errors.password = 'Vui lòng nhập mật khẩu';
+    if (!idToken && !passwordInput.trim()) errors.password = 'Vui lòng nhập mật khẩu';
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
     if (sending) return;
     setSending(true); setError(''); setMessage('');
     try {
-      const result = await apiService.requestDeviceOtp({ email: emailInput, password: passwordInput });
+      const credentials = idToken ? { idToken } : { password: passwordInput };
+      const result = await apiService.requestDeviceOtp({ email: emailInput, ...credentials });
       setMessage(result.message);
       setStep('otp');
       startCountdown();
@@ -71,7 +72,8 @@ export default function DeviceChangeOtpPage() {
     if (countdown > 0 || sending || !emailInput) return;
     setSending(true); setError('');
     try {
-      await apiService.requestDeviceOtp({ email: emailInput, password: passwordInput });
+      const credentials = idToken ? { idToken } : { password: passwordInput };
+      await apiService.requestDeviceOtp({ email: emailInput, ...credentials });
       setMessage('Mã OTP mới đã được gửi đến email của bạn.');
       startCountdown();
     } catch (err) { setError(err.message); }
@@ -207,7 +209,7 @@ export default function DeviceChangeOtpPage() {
 
         <form className="mt-8 space-y-5" onSubmit={handleRequestOtp} noValidate>
           <Input label="Email" type="email" value={emailInput} onChange={(e) => { setEmailInput(e.target.value); setFieldErrors(p => ({...p, email: ''})); }} error={fieldErrors.email} placeholder="your@email.com" required />
-          <Input label="Mật khẩu" type="password" value={passwordInput} onChange={(e) => { setPasswordInput(e.target.value); setFieldErrors(p => ({...p, password: ''})); }} error={fieldErrors.password} placeholder="Mật khẩu" required />
+          {!idToken && <Input label="Mật khẩu" type="password" value={passwordInput} onChange={(e) => { setPasswordInput(e.target.value); setFieldErrors(p => ({...p, password: ''})); }} error={fieldErrors.password} placeholder="Mật khẩu" required />}
           {error && <div className="flex items-center gap-2 rounded-xl bg-danger-50 dark:bg-danger-900/30 px-4 py-3 text-sm text-danger-700 dark:text-danger-300" role="alert"><WarningCircle size={18} weight="fill" /><span>{error}</span></div>}
           <Button type="submit" variant="primary" loading={sending} className="w-full">Gửi mã OTP</Button>
         </form>

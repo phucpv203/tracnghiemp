@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { registerUser, loginUser, loginAndReplaceDevice, loginWithGoogle, getUserById } from '../services/authService.js';
+import { registerUser, loginUser, loginAndReplaceDevice, loginWithGoogle, getGoogleEmailFromIdToken, getUserById } from '../services/authService.js';
 import { deleteDeviceByUserId, replaceDevice } from '../services/deviceService.js';
 import { requireAuth } from '../middleware/auth.js';
 import { query } from '../services/db.js';
@@ -272,10 +272,27 @@ router.post('/reset-password', async (req, res) => {
  */
 router.post('/request-device-otp', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { password, idToken } = req.body;
+    let { email } = req.body;
     
-    if (!email || !password) {
-      return res.status(400).json({ message: 'Vui lòng nhập email và mật khẩu.' });
+    if (!idToken && (!email || !password)) {
+      return res.status(400).json({ message: 'Vui lòng nhập email và mật khẩu hoặc xác thực Google.' });
+    }
+
+    if (idToken) {
+      let googleEmail;
+      try {
+        googleEmail = await getGoogleEmailFromIdToken(idToken);
+      } catch (error) {
+        if (error.code === 'INVALID_GOOGLE_TOKEN') {
+          return res.status(401).json({ message: error.message });
+        }
+        throw error;
+      }
+      if (email && email.toLowerCase() !== googleEmail.toLowerCase()) {
+        return res.status(401).json({ message: 'Tài khoản Google không khớp với email.' });
+      }
+      email = googleEmail;
     }
     
     // Xác thực thông tin đăng nhập
@@ -284,7 +301,7 @@ router.post('/request-device-otp', async (req, res) => {
       [email]
     );
     const user = result.rows[0];
-    if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+    if (!user || (!idToken && !(await bcrypt.compare(password, user.password_hash)))) {
       return res.status(401).json({ message: 'Email hoặc mật khẩu không đúng.' });
     }
     
@@ -470,6 +487,14 @@ router.post('/google', async (req, res) => {
     const result = await loginWithGoogle({ idToken, deviceId, deviceName });
     res.json(result);
   } catch (error) {
+    if (error.code === 'DEVICE_CONFLICT') {
+      return res.status(409).json({
+        message: error.message,
+        code: 'DEVICE_CONFLICT',
+        email: error.email,
+        existingDevice: error.existingDevice,
+      });
+    }
     res.status(401).json({ message: error.message });
   }
 });

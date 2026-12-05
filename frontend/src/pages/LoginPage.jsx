@@ -67,8 +67,8 @@ export default function LoginPage() {
       }
       onLogin(response.user, response.token);
     } catch (err) {
-      if (err.message && err.message.includes('Tài khoản đang được dùng trên')) {
-        const existingDeviceName = extractDeviceName(err.message);
+      if (err.code === 'DEVICE_CONFLICT') {
+        const existingDeviceName = err.existingDevice?.deviceName || extractDeviceName(err.message || '');
         setDeviceConflict({ existingDeviceName, email, password });
       } else {
         setError(err.message);
@@ -84,6 +84,7 @@ export default function LoginPage() {
       state: {
         email: deviceConflict.email,
         password: deviceConflict.password,
+        idToken: deviceConflict.idToken,
         existingDeviceName: deviceConflict.existingDeviceName
       }
     });
@@ -130,7 +131,15 @@ export default function LoginPage() {
               });
               onLogin(result.user, result.token);
             } catch (err) {
-              setError(err.message);
+              if (err.code === 'DEVICE_CONFLICT') {
+                setDeviceConflict({
+                  existingDeviceName: err.existingDevice?.deviceName || extractDeviceName(err.message || ''),
+                  email: err.email,
+                  idToken: response.credential,
+                });
+              } else {
+                setError(err.message);
+              }
             } finally {
               setGoogleLoading(false);
             }

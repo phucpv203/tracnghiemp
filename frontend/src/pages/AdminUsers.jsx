@@ -16,6 +16,7 @@ export default function AdminUsers() {
   const [toast, setToast] = useState(null);
   const [userDevices, setUserDevices] = useState({});
   const [expandedDevices, setExpandedDevices] = useState({});
+  const [expandedCourses, setExpandedCourses] = useState({});
   const [deletingDeviceId, setDeletingDeviceId] = useState(null);
   const [searching, setSearching] = useState(false);
 
@@ -96,6 +97,10 @@ export default function AdminUsers() {
     }
   };
 
+  const toggleUnlockedCourses = (userId) => {
+    setExpandedCourses((prev) => ({ ...prev, [userId]: !prev[userId] }));
+  };
+
   const handleDeleteDevice = async (userId, deviceId, deviceName) => {
     if (!window.confirm(`Bạn có chắc chắn muốn xoá thiết bị "${deviceName}"?`)) return;
     setDeletingDeviceId(deviceId);
@@ -160,7 +165,11 @@ export default function AdminUsers() {
                 <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">{u.name}</p>
                 <p className="text-sm text-slate-600 dark:text-slate-400">{u.email} · Role: {u.role}</p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="secondary" onClick={() => toggleUnlockedCourses(u.id)}>
+                  {expandedCourses[u.id] ? <EyeSlash size={14} weight="bold" /> : <Eye size={14} weight="bold" />}
+                  {expandedCourses[u.id] ? 'Ẩn môn học' : 'Môn học đã mở khóa'}
+                </Button>
                 <Button size="sm" variant="danger" onClick={() => handleDeleteUser(u.id, u.name)} loading={deletingUserId === u.id}>
                   <Trash size={14} weight="bold" /> Xoá
                 </Button>
@@ -186,6 +195,26 @@ export default function AdminUsers() {
                     className="flex-1 rounded-2xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-4 py-2 text-sm" />
                   <Button size="sm" variant="primary" onClick={() => updatePassword(u.id)}><Key size={14} weight="bold" /> Cập nhật MK</Button>
                 </div>
+              </div>
+            )}
+
+            {expandedCourses[u.id] && (
+              <div className="mt-4 rounded-2xl bg-slate-50 dark:bg-slate-700/50 p-4">
+                <p className="font-semibold text-slate-900 dark:text-slate-100 mb-3">Môn học đã mở khóa</p>
+                {(() => {
+                  const unlockedCourses = (u.progress || []).filter((progress) => progress.status !== 'locked');
+                  return unlockedCourses.length > 0 ? (
+                    <ul className="space-y-2">
+                      {unlockedCourses.map((course) => (
+                        <li key={course.courseId} className="rounded-xl bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-700 dark:text-slate-200">
+                          {course.courseTitle}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-slate-500">Người dùng chưa mở khóa môn học nào.</p>
+                  );
+                })()}
               </div>
             )}
 
@@ -217,7 +246,9 @@ export default function AdminUsers() {
                       <div key={device.id} className="flex items-center justify-between rounded-2xl bg-white dark:bg-slate-800 px-4 py-3 shadow-sm">
                         <div>
                           <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{device.device_name}</p>
-                          <p className="text-xs text-slate-500">ID: {device.device_id} · Từ: {new Date(device.created_at).toLocaleDateString('vi-VN')}</p>
+                          <p className="text-xs text-slate-500">
+                            {device.device_type === 'mobile' ? 'Điện thoại' : 'Máy tính'} · ID: {device.device_id} · Từ: {new Date(device.created_at).toLocaleDateString('vi-VN')}
+                          </p>
                         </div>
                         <Button size="sm" variant="danger" onClick={() => handleDeleteDevice(u.id, device.id, device.device_name)} loading={deletingDeviceId === device.id}>
                           <Trash size={14} weight="bold" />
