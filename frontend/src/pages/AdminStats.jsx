@@ -10,6 +10,8 @@ import {
   CheckCircle,
   Clock,
   CurrencyDollar,
+  Eye,
+  EyeSlash,
   Question,
   SignOut,
   Users,
@@ -28,18 +30,32 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN');
 }
 
-function MetricCard({ icon: Icon, label, value, detail, color }) {
+function MetricCard({ icon: Icon, label, value, detail, color, concealed, onToggle }) {
   return (
     <Card padding="md" className="h-full">
-      <div className="flex items-start gap-4">
-        <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${color}`}>
-          <Icon size={24} weight="fill" />
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-4">
+          <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${color}`}>
+            <Icon size={24} weight="fill" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm text-slate-600 dark:text-slate-400">{label}</p>
+            <p className="mt-1 break-words text-2xl font-semibold text-slate-900 dark:text-slate-100">{value}</p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{detail}</p>
+          </div>
         </div>
-        <div className="min-w-0">
-          <p className="text-sm text-slate-600 dark:text-slate-400">{label}</p>
-          <p className="mt-1 break-words text-2xl font-semibold text-slate-900 dark:text-slate-100">{value}</p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{detail}</p>
-        </div>
+        {onToggle && (
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-label={concealed ? 'Hiện doanh thu' : 'Ẩn doanh thu'}
+            title={concealed ? 'Hiện doanh thu' : 'Ẩn doanh thu'}
+            aria-pressed={!concealed}
+            className="shrink-0 rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+          >
+            {concealed ? <Eye size={20} /> : <EyeSlash size={20} />}
+          </button>
+        )}
       </div>
     </Card>
   );
@@ -63,6 +79,7 @@ export default function AdminStats() {
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [revenueVisible, setRevenueVisible] = useState(false);
 
   const loadStats = useCallback(async () => {
     setLoading(true);
@@ -158,11 +175,15 @@ export default function AdminStats() {
             <MetricCard
               icon={CurrencyDollar}
               label="Doanh thu thanh toán"
-              value={stats.paidRevenue === null ? '—' : currencyFormat.format(stats.paidRevenue)}
+              value={stats.paidRevenue === null
+                ? '—'
+                : revenueVisible ? currencyFormat.format(stats.paidRevenue) : '••••••'}
               detail={stats.paidPayments === null
                 ? 'Chưa cấu hình lịch sử thanh toán'
                 : `${numberFormat.format(stats.paidPayments)} giao dịch thành công`}
               color="bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400"
+              concealed={!revenueVisible}
+              onToggle={stats.paidRevenue === null ? undefined : () => setRevenueVisible((visible) => !visible)}
             />
             <MetricCard
               icon={Clock}
@@ -210,7 +231,9 @@ export default function AdminStats() {
                     <li key={payment.order_code} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
                       <div>
                         <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                          {payment.buyer_name || 'Người dùng'} · {currencyFormat.format(Number(payment.amount))}
+                          {payment.buyer_name || 'Người dùng'} · {revenueVisible
+                            ? currencyFormat.format(Number(payment.amount))
+                            : '••••••'}
                         </p>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
                           Đơn #{payment.order_code} · {numberFormat.format(Number(payment.points))} điểm · {formatDate(payment.created_at)}
