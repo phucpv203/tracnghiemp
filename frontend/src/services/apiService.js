@@ -138,6 +138,11 @@ export const apiService = {
   getFavorites: () => request('/favorites'),
   toggleFavorite: (courseId) => request('/favorites/toggle', { method: 'POST', body: JSON.stringify({ courseId }) }),
 
+  // ===== Site settings =====
+  getSeasonalTheme: () => request('/settings/theme'),
+  updateSeasonalTheme: (theme) =>
+    request('/settings/theme', { method: 'PUT', body: JSON.stringify({ theme }) }),
+
   // ===== Admin =====
   getAdminStats: () => request('/admin/stats'),
   getUsers: (searchTerm, options = {}) => {

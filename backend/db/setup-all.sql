@@ -79,6 +79,16 @@ CREATE TABLE IF NOT EXISTS course_prerequisites (
   UNIQUE (course_id, prerequisite_course_id)
 );
 
+CREATE TABLE IF NOT EXISTS site_settings (
+  setting_key VARCHAR(100) PRIMARY KEY,
+  setting_value VARCHAR(100) NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO site_settings (setting_key, setting_value)
+VALUES ('seasonal_theme', 'default')
+ON CONFLICT (setting_key) DO NOTHING;
+
 -- ============== 2. THÊM CỘT token_version (cho "1 tài khoản 1 thiết bị") ==============
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;

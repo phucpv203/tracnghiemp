@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   BookOpen,
   ChartLineUp,
+  Palette,
   PushPin,
   SignOut,
   Users,
@@ -39,6 +40,13 @@ const adminSections = [
     description: 'Chỉnh sửa thông báo hiển thị trên trang.',
     icon: PushPin,
     color: 'bg-warning-50 text-warning-600 dark:bg-warning-900/30 dark:text-warning-400',
+  },
+  {
+    to: '/admin/appearance',
+    title: 'Quản lý giao diện',
+    description: 'Chọn giao diện cho Noel, Tết và các dịp lễ.',
+    icon: Palette,
+    color: 'bg-purple-50 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400',
   },
 ];
 

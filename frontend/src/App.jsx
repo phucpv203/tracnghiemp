@@ -26,6 +26,7 @@ import FillStudyPage from './pages/FillStudyPage';
 import FillExamPage from './pages/FillExamPage';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminStats from './pages/AdminStats';
+import AdminAppearance from './pages/AdminAppearance';
 import AdminUsers from './pages/AdminUsers';
 import AdminCourses from './pages/AdminCourses';
 import AdminEditQuestions from './pages/AdminEditQuestions';
@@ -37,15 +38,43 @@ import { authService } from './services/authService';
 import { apiService, setOnUnauthorized } from './services/apiService';
 import { fingerprintService } from './services/fingerprintService';
 import { Sun, Moon, Spinner } from '@phosphor-icons/react';
+import { DEFAULT_SEASONAL_THEME, SEASONAL_THEMES } from './constants/seasonalThemes';
 
 export const AuthContext = createContext(null);
-export const ThemeContext = createContext({ dark: false, toggleTheme: () => {} });
+export const ThemeContext = createContext({
+  dark: false,
+  toggleTheme: () => {},
+  seasonalTheme: DEFAULT_SEASONAL_THEME,
+  setSeasonalTheme: () => {},
+});
 
 const POLL_INTERVAL_MS = 30 * 1000; // 30 giây
+const THEME_SYNC_INTERVAL_MS = 60 * 1000;
+
+const seasonalBannerClasses = {
+  christmas: 'border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200',
+  'lunar-new-year': 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200',
+  halloween: 'border-purple-200 bg-purple-50 text-purple-900 dark:border-purple-900 dark:bg-purple-950/40 dark:text-purple-200',
+  'mid-autumn': 'border-indigo-200 bg-indigo-50 text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200',
+};
+
+function SeasonalBanner({ theme }) {
+  const config = SEASONAL_THEMES.find((item) => item.id === theme);
+  if (!config || theme === 'default') return null;
+
+  return (
+    <div className={`mx-auto flex max-w-6xl items-center justify-center gap-3 border-b px-4 py-2 text-center text-sm font-semibold ${seasonalBannerClasses[theme]}`}>
+      <span aria-hidden="true">{config.symbol}</span>
+      <span>{config.message}</span>
+      <span aria-hidden="true">{config.symbol}</span>
+    </div>
+  );
+}
 
 function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [seasonalTheme, setSeasonalTheme] = useState(DEFAULT_SEASONAL_THEME);
   const [dark, setDark] = useState(() => {
     const saved = localStorage.getItem('theme');
     if (saved) return saved === 'dark';
@@ -65,11 +94,33 @@ function App() {
   // Apply/remove dark class on <html> và update document theme meta
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
+    document.documentElement.dataset.seasonalTheme = seasonalTheme;
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.content = dark ? '#0f172a' : '#f5f5f4';
     }
-  }, [dark]);
+  }, [dark, seasonalTheme]);
+
+  useEffect(() => {
+    let active = true;
+    const syncSeasonalTheme = async () => {
+      try {
+        const result = await apiService.getSeasonalTheme();
+        if (active) setSeasonalTheme(result.theme);
+      } catch (error) {
+        console.error('[theme] Unable to load seasonal theme:', error.message);
+      }
+    };
+
+    syncSeasonalTheme();
+    window.addEventListener('focus', syncSeasonalTheme);
+    const intervalId = window.setInterval(syncSeasonalTheme, THEME_SYNC_INTERVAL_MS);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', syncSeasonalTheme);
+      window.clearInterval(intervalId);
+    };
+  }, []);
 
   // Set document title mặc định
   useEffect(() => {
@@ -173,8 +224,9 @@ function App() {
 
   return (
     <AuthContext.Provider value={{ user, loading, onLogin, onLogout }}>
-      <ThemeContext.Provider value={{ dark, toggleTheme }}>
+      <ThemeContext.Provider value={{ dark, toggleTheme, seasonalTheme, setSeasonalTheme }}>
         <div className="min-h-screen bg-stone-100 dark:bg-slate-900 text-slate-900 dark:text-slate-100 transition-colors duration-200">
+          <SeasonalBanner theme={seasonalTheme} />
           <Routes>
           <Route path="/login" element={user ? <Navigate to="/trang-chu" replace /> : <LoginPage />} />
           <Route path="/register" element={user ? <Navigate to="/trang-chu" replace /> : <RegisterPage />} />
@@ -189,6 +241,14 @@ function App() {
             element={
               <AdminProtectedRoute>
                 <AdminDashboard />
+              </AdminProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/appearance"
+            element={
+              <AdminProtectedRoute>
+                <AdminAppearance />
               </AdminProtectedRoute>
             }
           />

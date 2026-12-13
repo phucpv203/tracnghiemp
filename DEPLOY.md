@@ -16,6 +16,8 @@ Kiến trúc: **1 repo (monorepo)** → FE deploy GitHub Pages, BE deploy Render
 1. Vào https://supabase.com → **New Project**, đặt tên, đặt password DB.
 2. Mở **SQL Editor** → chạy lần lượt:
    - `backend/db/schema.sql` (tạo bảng)
+   - `backend/db/migration-seasonal-theme.sql` (lưu giao diện theo mùa do Admin chọn)
+   - `backend/db/migration-seasonal-theme-default.sql` (đặt về giao diện mặc định nếu trước đó đã bật Noel)
    - `backend/db/migration-token-version.sql` (thêm cột `token_version` để hỗ trợ "1 tài khoản 1 thiết bị")
    - `backend/db/add-user.sql` (tạo user mẫu: `admin@tracnghiem.com` / `admin123` và `user@tracnghiem.com` / `user123`)
 3. **Project Settings → Database** → copy **Connection string (Transaction mode, port 6543)**.
@@ -127,5 +129,6 @@ Sau khi push, vào tab **Actions** của repo để xem workflow build & deploy.
 - **BE không response**: vào Render → Logs xem có lỗi gì. Free tier ngủ → đợi 30s.
 - **DB connection failed / `ENETUNREACH 2406:...`**: Render free tier không reach được IPv6. Phải dùng **Connection Pooler URL** (port 6543 hoặc 5432, có IPv4), KHÔNG dùng direct connection (port 5432 host dạng `db.xxx.supabase.co`). Vào Supabase → Settings → Database → Connection string → chọn tab **Transaction** hoặc **Session** → copy URI → paste vào Render `DATABASE_URL` → Save. Xem Render Logs: phải thấy `[DB] Connection string: postgresql://...****@aws-0-...pooler.supabase.com:6543/postgres`.
 - **"relation does not exist"**: Chưa chạy `schema.sql` trong Supabase SQL Editor. Vào Supabase → SQL Editor → paste nội dung `backend/db/schema.sql` → Run.
+- **Không lưu được giao diện lễ**: Chạy `backend/db/migration-seasonal-theme.sql` trong Supabase SQL Editor để tạo bảng `site_settings`.
 - **"password authentication failed"**: Sai password trong DATABASE_URL. Reset password DB: Supabase → Settings → Database → Database password → Reset.
 - **Routing 404 khi refresh**: do đã dùng `HashRouter` nên URL có dạng `/#/courses/...` — refresh OK.
