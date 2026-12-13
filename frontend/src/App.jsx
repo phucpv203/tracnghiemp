@@ -25,6 +25,7 @@ import ExamPage from './pages/ExamPage';
 import FillStudyPage from './pages/FillStudyPage';
 import FillExamPage from './pages/FillExamPage';
 import AdminDashboard from './pages/AdminDashboard';
+import AdminStats from './pages/AdminStats';
 import AdminUsers from './pages/AdminUsers';
 import AdminCourses from './pages/AdminCourses';
 import AdminEditQuestions from './pages/AdminEditQuestions';
@@ -188,6 +189,14 @@ function App() {
             element={
               <AdminProtectedRoute>
                 <AdminDashboard />
+              </AdminProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/stats"
+            element={
+              <AdminProtectedRoute>
+                <AdminStats />
               </AdminProtectedRoute>
             }
           />
