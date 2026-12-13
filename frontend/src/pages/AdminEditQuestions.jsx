@@ -49,10 +49,15 @@ export default function AdminEditQuestions() {
       return;
     }
     setExpandedId(q.id);
+    const questionAnswers = q.answers || [];
+    const answers = questionAnswers.map((answer) => answer.answer_text);
+    const correctAnswerIndex = questionAnswers.findIndex((answer) => answer.is_correct);
     setEditForm({
       content: q.content,
-      answers: q.answers.map((a) => a.answer_text),
-      correct: q.answers.findIndex((a) => a.is_correct),
+      answers: course?.question_type === 'fill'
+        ? [answers[correctAnswerIndex >= 0 ? correctAnswerIndex : 0] || '']
+        : answers,
+      correct: Math.max(0, correctAnswerIndex),
     });
   };
 
@@ -82,11 +87,16 @@ export default function AdminEditQuestions() {
   };
 
   const handleSave = async () => {
+    const isFillQuestion = course?.question_type === 'fill';
     if (!editForm.content.trim()) {
       showToast('Nội dung câu hỏi không được để trống.', 'error');
       return;
     }
-    if (editForm.answers.length < 2) {
+    if (isFillQuestion && (editForm.answers.length !== 1 || !editForm.answers[0]?.trim())) {
+      showToast('Câu hỏi điền đáp án cần đúng một đáp án chuẩn.', 'error');
+      return;
+    }
+    if (!isFillQuestion && editForm.answers.length < 2) {
       showToast('Cần ít nhất 2 câu trả lời.', 'error');
       return;
     }
@@ -105,7 +115,6 @@ export default function AdminEditQuestions() {
         content: editForm.content,
         answers: editForm.answers,
         correct: editForm.correct,
-        explanation: '', // keep existing explanation if any
       });
       showToast('Đã cập nhật câu hỏi thành công.', 'success');
       setExpandedId(null);
@@ -247,47 +256,53 @@ export default function AdminEditQuestions() {
                 <div className="mb-4">
                   <div className="mb-2 flex items-center justify-between">
                     <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                      Câu trả lời
+                      {course?.question_type === 'fill' ? 'Đáp án chuẩn' : 'Câu trả lời'}
                     </label>
-                    <button
-                      onClick={handleAddAnswer}
-                      className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
-                    >
-                      + Thêm đáp án
-                    </button>
+                    {course?.question_type !== 'fill' && (
+                      <button
+                        onClick={handleAddAnswer}
+                        className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                      >
+                        + Thêm đáp án
+                      </button>
+                    )}
                   </div>
                   <div className="space-y-2">
                     {editForm.answers.map((answer, i) => (
                       <div key={i} className="flex items-center gap-2">
-                        <input
-                          type="radio"
-                          name={`correct-${q.id}`}
-                          checked={editForm.correct === i}
-                          onChange={() =>
-                            setEditForm((prev) => ({ ...prev, correct: i }))
-                          }
-                          className="h-4 w-4 shrink-0 accent-sky-600"
-                          title="Đánh dấu là đáp án đúng"
-                        />
+                        {course?.question_type !== 'fill' && (
+                          <input
+                            type="radio"
+                            name={`correct-${q.id}`}
+                            checked={editForm.correct === i}
+                            onChange={() =>
+                              setEditForm((prev) => ({ ...prev, correct: i }))
+                            }
+                            className="h-4 w-4 shrink-0 accent-sky-600"
+                            title="Đánh dấu là đáp án đúng"
+                          />
+                        )}
                         <input
                           value={answer}
                           onChange={(e) => handleAnswerChange(i, e.target.value)}
-                          placeholder={`Đáp án ${i + 1}`}
+                          placeholder={course?.question_type === 'fill' ? 'Nhập đáp án chuẩn' : `Đáp án ${i + 1}`}
                           className="w-full rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2 text-sm text-slate-900 dark:text-slate-200 focus:border-sky-400 focus:outline-none"
                         />
-                        <button
-                          onClick={() => handleRemoveAnswer(i)}
-                          className="shrink-0 rounded-md bg-red-500 px-2 py-1 text-xs font-semibold text-white hover:bg-red-600 disabled:bg-slate-200 dark:disabled:bg-slate-600"
-                          disabled={editForm.answers.length <= 2}
-                          title={
-                            editForm.answers.length <= 2
-                              ? 'Cần ít nhất 2 đáp án'
-                              : 'Xoá đáp án'
-                          }
-                        >
-                          ✕
-                        </button>
-                        {editForm.correct === i && (
+                        {course?.question_type !== 'fill' && (
+                          <button
+                            onClick={() => handleRemoveAnswer(i)}
+                            className="shrink-0 rounded-md bg-red-500 px-2 py-1 text-xs font-semibold text-white hover:bg-red-600 disabled:bg-slate-200 dark:disabled:bg-slate-600"
+                            disabled={editForm.answers.length <= 2}
+                            title={
+                              editForm.answers.length <= 2
+                                ? 'Cần ít nhất 2 đáp án'
+                                : 'Xoá đáp án'
+                            }
+                          >
+                            ✕
+                          </button>
+                        )}
+                        {course?.question_type !== 'fill' && editForm.correct === i && (
                           <span className="shrink-0 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                             ✅ Đúng
                           </span>

@@ -1,12 +1,12 @@
-import { useEffect, useState, useContext } from 'react';
+import { useEffect, useRef, useState, useContext } from 'react';
 import { Link } from 'react-router-dom';
 import { AuthContext } from '../App';
 import { apiService } from '../services/apiService';
-import { Button, Card, Input, Toast } from '../components/ui';
+import { Button, Card, Toast } from '../components/ui';
 import { ArrowLeft, SignOut, MagnifyingGlass, Trash, PencilSimple, FloppyDisk, Key, DeviceMobile, EyeSlash, Eye } from '@phosphor-icons/react';
 
 export default function AdminUsers() {
-  const { onLogout } = useContext(AuthContext);
+  const { onLogout, user: currentUser } = useContext(AuthContext);
   const [users, setUsers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [editingUser, setEditingUser] = useState(null);
@@ -19,31 +19,42 @@ export default function AdminUsers() {
   const [expandedCourses, setExpandedCourses] = useState({});
   const [deletingDeviceId, setDeletingDeviceId] = useState(null);
   const [searching, setSearching] = useState(false);
-
-  const abortControllerRef = useState(null);
+  const searchTimerRef = useRef(null);
+  const searchRequestRef = useRef(0);
 
   const fetchUsers = async (search) => {
+    const requestId = ++searchRequestRef.current;
     setSearching(true);
     try {
       const res = await apiService.getUsers(search || undefined);
+      if (requestId !== searchRequestRef.current) return;
       setUsers(res.users || []);
       const initialPoints = {};
       (res.users || []).forEach((user) => { initialPoints[user.id] = user.points ?? 0; });
       setPoints(initialPoints);
     } catch (err) {
-      setToast({ message: err.message || 'Lỗi khi tải danh sách người dùng.', type: 'error' });
-      setTimeout(() => setToast(null), 3000);
+      if (requestId === searchRequestRef.current) {
+        setToast({ message: err.message || 'Lỗi khi tải danh sách người dùng.', type: 'error' });
+        setTimeout(() => setToast(null), 3000);
+      }
     } finally {
-      setSearching(false);
+      if (requestId === searchRequestRef.current) setSearching(false);
     }
   };
 
-  useEffect(() => { fetchUsers(); }, []);
+  useEffect(() => {
+    fetchUsers();
+    return () => {
+      clearTimeout(searchTimerRef.current);
+      searchRequestRef.current++;
+    };
+  }, []);
 
   const handleSearch = (e) => {
     const value = e.target.value;
     setSearchTerm(value);
-    setTimeout(() => fetchUsers(value), 300);
+    clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(() => fetchUsers(value), 300);
   };
 
   const handleDeleteUser = async (userId, userName) => {
@@ -63,21 +74,34 @@ export default function AdminUsers() {
   const saveUser = async (id) => {
     const name = document.getElementById(`name-${id}`).value;
     const role = document.getElementById(`role-${id}`).value;
-    const data = { name, role };
-    const res = await apiService.updateUser(id, data);
-    setUsers((s) => s.map((u) => (u.id === id ? { ...u, ...res.user } : u)));
-    setEditingUser(null);
-    setToast({ message: 'Đã cập nhật thông tin!', type: 'success' });
-    setTimeout(() => setToast(null), 3000);
+    try {
+      const res = await apiService.updateUser(id, { name, role });
+      setUsers((s) => s.map((u) => (u.id === id ? { ...u, ...res.user } : u)));
+      setEditingUser(null);
+      setToast({ message: 'Đã cập nhật thông tin!', type: 'success' });
+      setTimeout(() => setToast(null), 3000);
+    } catch (err) {
+      setToast({ message: err.message || 'Lỗi khi cập nhật người dùng.', type: 'error' });
+      setTimeout(() => setToast(null), 3000);
+    }
   };
 
   const updatePassword = async (id) => {
     const newPassword = passwords[id];
-    if (!newPassword || newPassword.length < 6) { alert('Mật khẩu phải có ít nhất 6 ký tự.'); return; }
-    await apiService.updateUserPassword(id, newPassword);
-    setPasswords((prev) => ({ ...prev, [id]: '' }));
-    setToast({ message: 'Đã cập nhật mật khẩu!', type: 'success' });
-    setTimeout(() => setToast(null), 3000);
+    if (!newPassword || newPassword.length < 6 || newPassword.length > 128) {
+      setToast({ message: 'Mật khẩu phải có từ 6 đến 128 ký tự.', type: 'error' });
+      setTimeout(() => setToast(null), 3000);
+      return;
+    }
+    try {
+      await apiService.updateUserPassword(id, newPassword);
+      setPasswords((prev) => ({ ...prev, [id]: '' }));
+      setToast({ message: 'Đã cập nhật mật khẩu!', type: 'success' });
+      setTimeout(() => setToast(null), 3000);
+    } catch (err) {
+      setToast({ message: err.message || 'Lỗi khi cập nhật mật khẩu.', type: 'error' });
+      setTimeout(() => setToast(null), 3000);
+    }
   };
 
   const toggleDevices = async (userId) => {
@@ -116,6 +140,11 @@ export default function AdminUsers() {
   };
 
   const updatePoints = async (userId) => {
+    if (points[userId] === '' || points[userId] === undefined || !Number.isFinite(Number(points[userId])) || Number(points[userId]) < 0) {
+      setToast({ message: 'Điểm phải là số không âm hợp lệ.', type: 'error' });
+      setTimeout(() => setToast(null), 3000);
+      return;
+    }
     const pointsValue = Number(points[userId]);
     try {
       const res = await apiService.updateUserPoints(userId, pointsValue);
@@ -170,7 +199,7 @@ export default function AdminUsers() {
                   {expandedCourses[u.id] ? <EyeSlash size={14} weight="bold" /> : <Eye size={14} weight="bold" />}
                   {expandedCourses[u.id] ? 'Ẩn môn học' : 'Môn học đã mở khóa'}
                 </Button>
-                <Button size="sm" variant="danger" onClick={() => handleDeleteUser(u.id, u.name)} loading={deletingUserId === u.id}>
+                <Button size="sm" variant="danger" onClick={() => handleDeleteUser(u.id, u.name)} loading={deletingUserId === u.id} disabled={Number(currentUser?.id) === Number(u.id)}>
                   <Trash size={14} weight="bold" /> Xoá
                 </Button>
                 <Button size="sm" variant="primary" onClick={() => setEditingUser(editingUser === u.id ? null : u.id)}>
@@ -184,7 +213,7 @@ export default function AdminUsers() {
                 <div className="grid gap-3 md:grid-cols-3">
                   <input id={`name-${u.id}`} defaultValue={u.name} className="rounded-2xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-4 py-2 text-sm text-slate-900 dark:text-slate-200" />
                   <select id={`role-${u.id}`} defaultValue={u.role} className="rounded-2xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-4 py-2 text-sm">
-                    <option value="user">user</option>
+                    {Number(currentUser?.id) !== Number(u.id) && <option value="user">user</option>}
                     <option value="admin">admin</option>
                   </select>
                   <Button size="sm" variant="success" onClick={() => saveUser(u.id)}><FloppyDisk size={14} weight="bold" /> Lưu</Button>

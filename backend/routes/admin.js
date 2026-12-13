@@ -22,6 +22,18 @@ import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = Router();
 
+function sendAdminError(res, error) {
+  const status = error.statusCode || (
+    error.code === '23505' ? 409 :
+      error.code === '23503' ? 409 : 500
+  );
+  const message = error.code === '23505'
+    ? 'Dữ liệu đã tồn tại, vui lòng kiểm tra slug hoặc giá trị trùng.'
+    : error.message;
+  if (status >= 500) console.error('[admin] Request failed:', error);
+  return res.status(status).json({ message });
+}
+
 // Tất cả API admin đều cần đăng nhập + role admin
 router.use(requireAuth, requireAdmin);
 
@@ -37,27 +49,27 @@ router.get('/users', async (req, res) => {
     }
     res.json({ users });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
 router.put('/users/:id', async (req, res) => {
   try {
-    const user = await updateUser(req.params.id, req.body);
+    const user = await updateUser(req.params.id, req.body, req.user.id);
     if (!user) return res.status(404).json({ message: 'User not found' });
     res.json({ user });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
 router.delete('/users/:id', async (req, res) => {
   try {
-    const result = await deleteUser(req.params.id);
+    const result = await deleteUser(req.params.id, req.user.id);
     if (!result) return res.status(404).json({ message: 'User not found' });
     res.json({ message: 'Đã xoá người dùng thành công.' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
@@ -66,7 +78,7 @@ router.get('/users/:id/devices', async (req, res) => {
     const devices = await getUserDevices(req.params.id);
     res.json({ devices });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
@@ -83,7 +95,7 @@ router.delete('/users/:id/devices/:deviceId', async (req, res) => {
     if (!result) return res.status(404).json({ message: 'Device not found' });
     res.json({ message: 'Đã xoá thiết bị thành công.' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
@@ -93,7 +105,7 @@ router.put('/users/:id/progress/:courseId', async (req, res) => {
     if (!updated) return res.status(404).json({ message: 'Progress record not found' });
     res.json({ progress: updated });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
@@ -109,7 +121,7 @@ router.get('/courses', async (req, res) => {
     }
     res.json({ courses });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
@@ -118,7 +130,7 @@ router.post('/courses', async (req, res) => {
     const course = await createCourse(req.body);
     res.status(201).json({ course });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
@@ -128,7 +140,7 @@ router.put('/courses/:id', async (req, res) => {
     if (!course) return res.status(404).json({ message: 'Course not found' });
     res.json({ course });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
@@ -138,7 +150,7 @@ router.delete('/courses/:id', async (req, res) => {
     if (!result) return res.status(404).json({ message: 'Course not found' });
     res.json({ message: 'Đã xoá môn học thành công.' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
@@ -148,7 +160,7 @@ router.post('/questions', async (req, res) => {
     const q = await addQuestion(req.body);
     res.status(201).json({ question: q });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
@@ -158,7 +170,7 @@ router.post('/questions/import', async (req, res) => {
     const imported = await importQuestions(courseId, questions);
     res.status(201).json({ imported });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
@@ -168,7 +180,7 @@ router.delete('/questions/:id', async (req, res) => {
     if (!result) return res.status(404).json({ message: 'Question not found' });
     res.json({ message: 'Đã xoá câu hỏi thành công.' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
@@ -178,7 +190,7 @@ router.put('/questions/:id', async (req, res) => {
     if (!q) return res.status(404).json({ message: 'Question not found' });
     res.json({ question: q });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 
@@ -188,7 +200,7 @@ router.delete('/courses/:courseId/questions', async (req, res) => {
     if (!result) return res.status(404).json({ message: 'Course not found' });
     res.json({ message: 'Đã xoá toàn bộ câu hỏi của môn học.', result });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    sendAdminError(res, error);
   }
 });
 

@@ -1,5 +1,63 @@
 import bcrypt from 'bcryptjs';
-import { query } from './db.js';
+import { query, withTransaction } from './db.js';
+
+function requestError(message, statusCode = 400) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+
+function positiveId(value, label) {
+  if (typeof value !== 'number' &&
+      (typeof value !== 'string' || !/^[1-9]\d*$/.test(value.trim()))) {
+    throw requestError(`${label} không hợp lệ.`);
+  }
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw requestError(`${label} không hợp lệ.`);
+  }
+  return id;
+}
+
+function boundedNumber(value, label, max) {
+  if ((typeof value !== 'number' && typeof value !== 'string') ||
+      (typeof value === 'string' && !value.trim())) {
+    throw requestError(`${label} phải là số hợp lệ.`);
+  }
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0 || number > max) {
+    throw requestError(`${label} phải là số không âm hợp lệ.`);
+  }
+  return number;
+}
+
+function validateCourseData(data, partial = false) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw requestError('Dữ liệu môn học không hợp lệ.');
+  }
+
+  if (!partial || data.title !== undefined) {
+    if (typeof data.title !== 'string' || !data.title.trim() || data.title.trim().length > 255) {
+      throw requestError('Tên môn học phải có từ 1 đến 255 ký tự.');
+    }
+  }
+  if (data.description !== undefined && typeof data.description !== 'string') {
+    throw requestError('Mô tả môn học không hợp lệ.');
+  }
+  if (data.requiredScore !== undefined || !partial) {
+    boundedNumber(data.requiredScore === undefined ? 0 : data.requiredScore, 'Điểm mở khóa', 99999999.99);
+  }
+  if (data.questionType !== undefined && !['choice', 'fill'].includes(data.questionType)) {
+    throw requestError('Loại câu hỏi không hợp lệ.');
+  }
+  if (data.is_hidden !== undefined && typeof data.is_hidden !== 'boolean') {
+    throw requestError('Trạng thái ẩn môn học không hợp lệ.');
+  }
+  if (data.slug !== undefined &&
+      (typeof data.slug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(data.slug))) {
+    throw requestError('Slug môn học không hợp lệ.');
+  }
+}
 
 function slugify(text) {
   return text
@@ -84,42 +142,78 @@ export async function listUsers() {
   }));
 }
 
-export async function updateUser(id, data) {
-  const existing = await query('SELECT id FROM users WHERE id = $1', [Number(id)]);
-  if (!existing.rows.length) return null;
-
-  const updates = [];
-  const values = [Number(id)];
-  let index = 2;
-
-  if (data.name !== undefined) {
-    updates.push(`name = $${index++}`);
-    values.push(data.name);
+export async function updateUser(id, data, actorId) {
+  const userId = positiveId(id, 'ID người dùng');
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw requestError('Dữ liệu người dùng không hợp lệ.');
   }
-  if (data.role !== undefined) {
-    updates.push(`role = $${index++}`);
-    values.push(data.role);
+
+  const allowedFields = new Set(['name', 'role', 'points', 'password']);
+  if (Object.keys(data).some((key) => !allowedFields.has(key))) {
+    throw requestError('Có trường dữ liệu không được hỗ trợ.');
+  }
+  if (data.name !== undefined &&
+      (typeof data.name !== 'string' || !data.name.trim() || data.name.trim().length > 150)) {
+    throw requestError('Tên người dùng phải có từ 1 đến 150 ký tự.');
+  }
+  if (data.role !== undefined && !['user', 'admin'].includes(data.role)) {
+    throw requestError('Vai trò người dùng không hợp lệ.');
   }
   if (data.points !== undefined) {
-    updates.push(`points = $${index++}`);
-    values.push(Number(data.points));
+    boundedNumber(data.points, 'Điểm', 99999999.99);
   }
-  if (data.password) {
-    const password_hash = await bcrypt.hash(data.password, 10);
-    updates.push(`password_hash = $${index++}`);
-    values.push(password_hash);
+  if (data.password !== undefined &&
+      (typeof data.password !== 'string' || data.password.length < 6 || data.password.length > 128)) {
+    throw requestError('Mật khẩu phải có từ 6 đến 128 ký tự.');
   }
 
-  if (!updates.length) {
-    const result = await query('SELECT id, name, email, role, points FROM users WHERE id = $1', [Number(id)]);
+  return withTransaction(async (tx) => {
+    const adminRows = data.role !== undefined
+      ? await tx("SELECT id FROM users WHERE role = 'admin' ORDER BY id FOR UPDATE")
+      : null;
+    const existing = await tx('SELECT id, role FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    if (!existing.rows.length) return null;
+
+    if (Number(actorId) === userId && data.role === 'user') {
+      throw requestError('Bạn không thể tự hạ quyền Admin của mình.', 409);
+    }
+    if (existing.rows[0].role === 'admin' && data.role === 'user' && adminRows.rows.length <= 1) {
+      throw requestError('Không thể hạ quyền Admin cuối cùng.', 409);
+    }
+
+    const updates = [];
+    const values = [userId];
+    let index = 2;
+
+    if (data.name !== undefined) {
+      updates.push(`name = $${index++}`);
+      values.push(data.name.trim());
+    }
+    if (data.role !== undefined) {
+      updates.push(`role = $${index++}`);
+      values.push(data.role);
+    }
+    if (data.points !== undefined) {
+      updates.push(`points = $${index++}`);
+      values.push(Number(data.points));
+    }
+    if (data.password !== undefined) {
+      const passwordHash = await bcrypt.hash(data.password, 10);
+      updates.push(`password_hash = $${index++}`);
+      values.push(passwordHash);
+    }
+
+    if (!updates.length) {
+      const result = await tx('SELECT id, name, email, role, points FROM users WHERE id = $1', [userId]);
+      return result.rows[0];
+    }
+
+    const result = await tx(
+      `UPDATE users SET ${updates.join(', ')}, updated_at = now() WHERE id = $1 RETURNING id, name, email, role, points`,
+      values
+    );
     return result.rows[0];
-  }
-
-  const result = await query(
-    `UPDATE users SET ${updates.join(', ')} WHERE id = $1 RETURNING id, name, email, role, points`,
-    values
-  );
-  return result.rows[0];
+  });
 }
 
 export async function searchCourses(searchTerm) {
@@ -137,26 +231,37 @@ export async function listCourses() {
 }
 
 export async function createCourse(data) {
+  validateCourseData(data);
   const slug = data.slug || slugify(data.title);
-  const required_points = Number(data.requiredScore || 0);
-  const description = data.description || '';
-  const question_type = data.questionType === 'fill' ? 'fill' : 'choice';
+  if (!slug) throw requestError('Tên môn học không tạo được slug hợp lệ.');
+  const required_points = data.requiredScore === undefined ? 0 : Number(data.requiredScore);
+  const description = data.description ?? '';
+  const question_type = data.questionType ?? 'choice';
   const is_hidden = Boolean(data.is_hidden);
   const result = await query(
     'INSERT INTO courses(title, slug, description, required_points, question_type, is_hidden) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
-    [data.title, slug, description, required_points, question_type, is_hidden]
+    [data.title.trim(), slug, description, required_points, question_type, is_hidden]
   );
   return result.rows[0];
 }
 
 export async function updateCourse(id, data) {
+  const courseId = positiveId(id, 'ID môn học');
+  validateCourseData(data, true);
   const updates = [];
-  const values = [Number(id)];
+  const values = [courseId];
   let index = 2;
 
   if (data.title !== undefined) {
     updates.push(`title = $${index++}`);
-    values.push(data.title);
+    values.push(data.title.trim());
+    const slug = data.slug || slugify(data.title);
+    if (!slug) throw requestError('Tên môn học không tạo được slug hợp lệ.');
+    updates.push(`slug = $${index++}`);
+    values.push(slug);
+  } else if (data.slug !== undefined) {
+    updates.push(`slug = $${index++}`);
+    values.push(data.slug);
   }
   if (data.description !== undefined) {
     updates.push(`description = $${index++}`);
@@ -168,7 +273,7 @@ export async function updateCourse(id, data) {
   }
   if (data.questionType !== undefined) {
     updates.push(`question_type = $${index++}`);
-    values.push(data.questionType === 'fill' ? 'fill' : 'choice');
+    values.push(data.questionType);
   }
   if (data.is_hidden !== undefined) {
     updates.push(`is_hidden = $${index++}`);
@@ -181,39 +286,38 @@ export async function updateCourse(id, data) {
     `UPDATE courses SET ${updates.join(', ')} WHERE id = $1 RETURNING *`,
     values
   );
-  return result.rows[0];
+  return result.rows[0] || null;
 }
 
 export async function deleteAllQuestionsByCourse(courseId) {
-  const courseIdNum = Number(courseId);
-  
-  // Kiểm tra course tồn tại
-  const existing = await query('SELECT id, title FROM courses WHERE id = $1', [courseIdNum]);
-  if (!existing.rows.length) return null;
+  const courseIdNum = positiveId(courseId, 'ID môn học');
 
-  // Xoá answers → questions
-  await query('DELETE FROM answers WHERE question_id IN (SELECT id FROM questions WHERE course_id = $1)', [courseIdNum]);
-  await query('DELETE FROM questions WHERE course_id = $1', [courseIdNum]);
+  return withTransaction(async (tx) => {
+    const existing = await tx('SELECT id FROM courses WHERE id = $1', [courseIdNum]);
+    if (!existing.rows.length) return null;
 
-  return { courseId: courseIdNum, deleted: true };
+    await tx('DELETE FROM answers WHERE question_id IN (SELECT id FROM questions WHERE course_id = $1)', [courseIdNum]);
+    await tx('DELETE FROM questions WHERE course_id = $1', [courseIdNum]);
+    return { courseId: courseIdNum, deleted: true };
+  });
 }
 
 export async function deleteCourse(id) {
-  const courseId = Number(id);
+  const courseId = positiveId(id, 'ID môn học');
 
-  // Kiểm tra course tồn tại
-  const existing = await query('SELECT id, title FROM courses WHERE id = $1', [courseId]);
-  if (!existing.rows.length) return null;
+  return withTransaction(async (tx) => {
+    const existing = await tx('SELECT id FROM courses WHERE id = $1', [courseId]);
+    if (!existing.rows.length) return null;
 
-  // Xoá các bản ghi liên quan (answers → questions → exams → user_progress → course)
-  await query('DELETE FROM answers WHERE question_id IN (SELECT id FROM questions WHERE course_id = $1)', [courseId]);
-  await query('DELETE FROM questions WHERE course_id = $1', [courseId]);
-  await query('DELETE FROM exams WHERE course_id = $1', [courseId]);
-  await query('DELETE FROM user_progress WHERE course_id = $1', [courseId]);
-  await query('DELETE FROM course_prerequisites WHERE course_id = $1 OR prerequisite_course_id = $1', [courseId]);
-  await query('DELETE FROM courses WHERE id = $1', [courseId]);
+    await tx('DELETE FROM answers WHERE question_id IN (SELECT id FROM questions WHERE course_id = $1)', [courseId]);
+    await tx('DELETE FROM questions WHERE course_id = $1', [courseId]);
+    await tx('DELETE FROM user_progress WHERE course_id = $1', [courseId]);
+    await tx('DELETE FROM exams WHERE course_id = $1', [courseId]);
+    await tx('DELETE FROM course_prerequisites WHERE course_id = $1 OR prerequisite_course_id = $1', [courseId]);
+    await tx('DELETE FROM courses WHERE id = $1', [courseId]);
 
-  return { id: courseId, deleted: true };
+    return { id: courseId, deleted: true };
+  });
 }
 
 function normalizeContent(value, explanation) {
@@ -234,150 +338,245 @@ function normalizeContent(value, explanation) {
   return explanation ? explanation : '';
 }
 
-export async function addQuestion(data) {
-  const content = normalizeContent(data.content ?? data.question, data.explanation);
-  const difficulty = data.difficulty !== undefined ? Number(data.difficulty) : 1;
-  const courseId = data.courseId !== undefined ? Number(data.courseId) : null;
-
-  const result = await query(
-    'INSERT INTO questions(course_id, content, difficulty) VALUES ($1, $2, $3) RETURNING *',
-    [courseId, content, difficulty]
-  );
-  const question = result.rows[0];
-
-  if (Array.isArray(data.answers)) {
-    const answersInserted = [];
-    for (let i = 0; i < data.answers.length; i++) {
-      const text = data.answers[i];
-      const is_correct = i === Number(data.correct);
-      const aRes = await query(
-        'INSERT INTO answers(question_id, answer_text, is_correct) VALUES ($1, $2, $3) RETURNING *',
-        [Number(question.id), text, is_correct]
-      );
-      answersInserted.push(aRes.rows[0]);
-    }
-    question.answers = answersInserted;
+function validateQuestionData(data, questionType = 'choice') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw requestError('Dữ liệu câu hỏi không hợp lệ.');
   }
 
-  return question;
+  const content = normalizeContent(data.content ?? data.question, data.explanation);
+  if (typeof content !== 'string' || !content.trim()) {
+    throw requestError('Nội dung câu hỏi không được để trống.');
+  }
+
+  const difficulty = data.difficulty === undefined ? 1 : Number(data.difficulty);
+  if ((data.difficulty !== undefined &&
+       (typeof data.difficulty !== 'number' &&
+        (typeof data.difficulty !== 'string' || !data.difficulty.trim()))) ||
+      !Number.isInteger(difficulty) || difficulty < 0 || difficulty > 32767) {
+    throw requestError('Độ khó phải là số nguyên hợp lệ.');
+  }
+
+  if (data.answers !== undefined) {
+    if (!Array.isArray(data.answers) || data.answers.some((answer) => typeof answer !== 'string' || !answer.trim())) {
+      throw requestError('Danh sách đáp án không hợp lệ hoặc có đáp án để trống.');
+    }
+
+    const minimumAnswers = questionType === 'fill' ? 1 : 2;
+    if (data.answers.length < minimumAnswers || (questionType === 'fill' && data.answers.length !== 1)) {
+      throw requestError(questionType === 'fill'
+        ? 'Câu hỏi điền đáp án cần đúng một đáp án chuẩn.'
+        : 'Câu hỏi trắc nghiệm cần ít nhất hai đáp án.');
+    }
+
+    const correct = Number(data.correct);
+    if ((typeof data.correct !== 'number' &&
+         (typeof data.correct !== 'string' || !data.correct.trim())) ||
+        !Number.isInteger(correct) || correct < 0 || correct >= data.answers.length) {
+      throw requestError('Đáp án đúng không hợp lệ.');
+    }
+  }
+
+  return { content: content.trim(), difficulty };
+}
+
+export async function addQuestion(data) {
+  const courseId = positiveId(data?.courseId, 'ID môn học');
+  return withTransaction(async (tx) => {
+    const course = await tx('SELECT question_type FROM courses WHERE id = $1', [courseId]);
+    if (!course.rows.length) throw requestError('Không tìm thấy môn học.', 404);
+    const { content, difficulty } = validateQuestionData(data, course.rows[0].question_type);
+    if (!Array.isArray(data.answers)) {
+      throw requestError('Câu hỏi phải có danh sách đáp án.');
+    }
+
+    const result = await tx(
+      'INSERT INTO questions(course_id, content, difficulty) VALUES ($1, $2, $3) RETURNING *',
+      [courseId, content, difficulty]
+    );
+    const question = result.rows[0];
+    const answersInserted = [];
+    for (let i = 0; i < data.answers.length; i++) {
+      const answer = await tx(
+        'INSERT INTO answers(question_id, answer_text, is_correct) VALUES ($1, $2, $3) RETURNING *',
+        [Number(question.id), data.answers[i].trim(), i === Number(data.correct)]
+      );
+      answersInserted.push(answer.rows[0]);
+    }
+    question.answers = answersInserted;
+    return question;
+  });
 }
 
 export async function deleteQuestion(id) {
-  const questionId = Number(id);
-  const existing = await query('SELECT id FROM questions WHERE id = $1', [questionId]);
-  if (!existing.rows.length) return null;
-  await query('DELETE FROM answers WHERE question_id = $1', [questionId]);
-  await query('DELETE FROM questions WHERE id = $1', [questionId]);
-  return { id: questionId, deleted: true };
+  const questionId = positiveId(id, 'ID câu hỏi');
+  return withTransaction(async (tx) => {
+    const existing = await tx('SELECT id FROM questions WHERE id = $1', [questionId]);
+    if (!existing.rows.length) return null;
+    await tx('DELETE FROM answers WHERE question_id = $1', [questionId]);
+    await tx('DELETE FROM questions WHERE id = $1', [questionId]);
+    return { id: questionId, deleted: true };
+  });
 }
 
 export async function updateQuestion(id, data) {
-  const updates = [];
-  const values = [Number(id)];
-  let index = 2;
-
-  if (data.courseId !== undefined) {
-    updates.push(`course_id = $${index++}`);
-    values.push(Number(data.courseId));
-  }
-  if (data.content !== undefined) {
-    updates.push(`content = $${index++}`);
-    values.push(normalizeContent(data.content, data.explanation));
-  }
-  if (data.difficulty !== undefined) {
-    updates.push(`difficulty = $${index++}`);
-    values.push(Number(data.difficulty));
+  const questionId = positiveId(id, 'ID câu hỏi');
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw requestError('Dữ liệu câu hỏi không hợp lệ.');
   }
 
-  if (!updates.length && !Array.isArray(data.answers)) return null;
-
-  let question = null;
-  if (updates.length) {
-    const result = await query(
-      `UPDATE questions SET ${updates.join(', ')} WHERE id = $1 RETURNING *`,
-      values
+  return withTransaction(async (tx) => {
+    const existing = await tx(
+      'SELECT q.id, q.course_id, c.question_type FROM questions q JOIN courses c ON c.id = q.course_id WHERE q.id = $1 FOR UPDATE OF q',
+      [questionId]
     );
-    question = result.rows[0];
-  } else {
-    const result = await query('SELECT * FROM questions WHERE id = $1', [Number(id)]);
-    if (!result.rows.length) return null;
-    question = result.rows[0];
-  }
+    if (!existing.rows.length) return null;
 
-  // Nếu có cung cấp answers, xoá answers cũ và insert lại
-  if (Array.isArray(data.answers)) {
-    // Xoá answers cũ
-    await query('DELETE FROM answers WHERE question_id = $1', [Number(id)]);
-
-    // Insert answers mới
-    const answersInserted = [];
-    for (let i = 0; i < data.answers.length; i++) {
-      const text = data.answers[i];
-      const is_correct = i === Number(data.correct);
-      const aRes = await query(
-        'INSERT INTO answers(question_id, answer_text, is_correct) VALUES ($1, $2, $3) RETURNING *',
-        [Number(id), text, is_correct]
-      );
-      answersInserted.push(aRes.rows[0]);
+    const courseId = data.courseId === undefined
+      ? Number(existing.rows[0].course_id)
+      : positiveId(data.courseId, 'ID môn học');
+    if (data.courseId !== undefined &&
+        courseId !== Number(existing.rows[0].course_id) &&
+        !Array.isArray(data.answers)) {
+      throw requestError('Khi chuyển câu hỏi sang môn học khác, cần gửi lại danh sách đáp án.');
     }
-    question.answers = answersInserted;
-  }
+    const course = await tx('SELECT question_type FROM courses WHERE id = $1', [courseId]);
+    if (!course.rows.length) throw requestError('Không tìm thấy môn học.', 404);
+    const questionType = course.rows[0].question_type;
+    const hasContent = data.content !== undefined || data.question !== undefined;
+    const validated = hasContent || data.difficulty !== undefined
+      ? validateQuestionData({
+        content: data.content ?? data.question ?? 'placeholder',
+        difficulty: data.difficulty,
+      }, questionType)
+      : null;
 
-  return question;
+    if (Array.isArray(data.answers)) {
+      validateQuestionData({
+        content: data.content ?? data.question ?? 'placeholder',
+        answers: data.answers,
+        correct: data.correct,
+      }, questionType);
+    } else if (data.answers !== undefined) {
+      throw requestError('Danh sách đáp án không hợp lệ.');
+    }
+
+    const updates = [];
+    const values = [questionId];
+    let index = 2;
+    if (data.courseId !== undefined) {
+      updates.push(`course_id = $${index++}`);
+      values.push(courseId);
+    }
+    if (hasContent) {
+      const content = normalizeContent(data.content ?? data.question, data.explanation);
+      if (!content.trim()) throw requestError('Nội dung câu hỏi không được để trống.');
+      updates.push(`content = $${index++}`);
+      values.push(content.trim());
+    }
+    if (data.difficulty !== undefined) {
+      updates.push(`difficulty = $${index++}`);
+      values.push(validated.difficulty);
+    }
+
+    let question;
+    if (updates.length) {
+      const result = await tx(
+        `UPDATE questions SET ${updates.join(', ')} WHERE id = $1 RETURNING *`,
+        values
+      );
+      question = result.rows[0];
+    } else {
+      const result = await tx('SELECT * FROM questions WHERE id = $1', [questionId]);
+      question = result.rows[0];
+    }
+
+    if (Array.isArray(data.answers)) {
+      await tx('DELETE FROM answers WHERE question_id = $1', [questionId]);
+      const answersInserted = [];
+      for (let i = 0; i < data.answers.length; i++) {
+        const answer = await tx(
+          'INSERT INTO answers(question_id, answer_text, is_correct) VALUES ($1, $2, $3) RETURNING *',
+          [questionId, data.answers[i].trim(), i === Number(data.correct)]
+        );
+        answersInserted.push(answer.rows[0]);
+      }
+      question.answers = answersInserted;
+    }
+
+    return question;
+  });
 }
 
 export async function importQuestions(courseId, items) {
-  const imported = [];
-
-  const courseRes = await query('SELECT id FROM courses WHERE id = $1', [Number(courseId)]);
-  if (!courseRes.rows.length) {
-    throw new Error(`Course with id ${courseId} not found`);
+  const id = positiveId(courseId, 'ID môn học');
+  if (!Array.isArray(items) || items.length === 0) {
+    throw requestError('Danh sách câu hỏi cần import không được để trống.');
   }
 
-  for (const item of items) {
-    if (!item.question || !Array.isArray(item.answers) || item.correct === undefined) continue;
+  return withTransaction(async (tx) => {
+    const courseRes = await tx('SELECT id, question_type FROM courses WHERE id = $1', [id]);
+    if (!courseRes.rows.length) throw requestError('Không tìm thấy môn học.', 404);
+    const questionType = courseRes.rows[0].question_type;
+    const validatedItems = items.map((item, index) => {
+      try {
+        if (!item || typeof item !== 'object' || !Array.isArray(item.answers)) {
+          throw requestError('Cần có nội dung và danh sách đáp án hợp lệ.');
+        }
+        const validated = validateQuestionData({
+          content: item.content ?? item.question,
+          explanation: item.explanation,
+          difficulty: item.difficulty,
+          answers: item.answers,
+          correct: item.correct,
+        }, questionType);
+        return { ...validated, answers: item.answers, correct: Number(item.correct) };
+      } catch (error) {
+        throw requestError(`Câu hỏi thứ ${index + 1}: ${error.message}`);
+      }
+    });
 
-    const content = normalizeContent(item.content ?? item.question, item.explanation);
-    const difficulty = Number(item.difficulty ?? 1);
-
-    const qRes = await query(
-      'INSERT INTO questions(course_id, content, difficulty) VALUES ($1, $2, $3) RETURNING *',
-      [Number(courseId), content, difficulty]
-    );
-
-    const q = qRes.rows[0];
-
-    const answersInserted = [];
-    for (let i = 0; i < item.answers.length; i++) {
-      const text = item.answers[i];
-      const is_correct = i === Number(item.correct);
-      const aRes = await query(
-        'INSERT INTO answers(question_id, answer_text, is_correct) VALUES ($1, $2, $3) RETURNING *',
-        [Number(q.id), text, is_correct]
+    const imported = [];
+    for (const item of validatedItems) {
+      const questionResult = await tx(
+        'INSERT INTO questions(course_id, content, difficulty) VALUES ($1, $2, $3) RETURNING *',
+        [id, item.content, item.difficulty]
       );
-      answersInserted.push(aRes.rows[0]);
+      const question = questionResult.rows[0];
+      const answers = [];
+      for (let i = 0; i < item.answers.length; i++) {
+        const answerResult = await tx(
+          'INSERT INTO answers(question_id, answer_text, is_correct) VALUES ($1, $2, $3) RETURNING *',
+          [Number(question.id), item.answers[i].trim(), i === item.correct]
+        );
+        answers.push(answerResult.rows[0]);
+      }
+      imported.push({ question, answers });
     }
-
-    imported.push({ question: q, answers: answersInserted });
-  }
-
-  return imported;
+    return imported;
+  });
 }
 
-export async function deleteUser(id) {
-  const userId = Number(id);
+export async function deleteUser(id, actorId) {
+  const userId = positiveId(id, 'ID người dùng');
 
-  // Kiểm tra user tồn tại
-  const existing = await query('SELECT id, name, email FROM users WHERE id = $1', [userId]);
-  if (!existing.rows.length) return null;
+  return withTransaction(async (tx) => {
+    const admins = await tx("SELECT id FROM users WHERE role = 'admin' ORDER BY id FOR UPDATE");
+    const existing = await tx('SELECT id, name, email, role FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    if (!existing.rows.length) return null;
+    if (Number(actorId) === userId) {
+      throw requestError('Bạn không thể tự xoá tài khoản đang đăng nhập.', 409);
+    }
+    if (existing.rows[0].role === 'admin' && admins.rows.length <= 1) {
+      throw requestError('Không thể xoá Admin cuối cùng.', 409);
+    }
 
-  // Xoá các bản ghi liên quan trước khi xoá user
-  await query('DELETE FROM user_devices WHERE user_id = $1', [userId]);
-  await query('DELETE FROM payment_history WHERE user_id = $1', [userId]);
-  await query('DELETE FROM user_progress WHERE user_id = $1', [userId]);
-  await query('DELETE FROM users WHERE id = $1', [userId]);
-
-  return { id: userId, deleted: true };
+    await tx('DELETE FROM user_devices WHERE user_id = $1', [userId]);
+    await tx('DELETE FROM payment_history WHERE user_id = $1', [userId]);
+    await tx('DELETE FROM user_progress WHERE user_id = $1', [userId]);
+    await tx('DELETE FROM verification_codes WHERE email = $1', [existing.rows[0].email]);
+    await tx('DELETE FROM users WHERE id = $1', [userId]);
+    return { id: userId, deleted: true };
+  });
 }
 
 export async function getUserDevices(userId) {

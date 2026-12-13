@@ -42,4 +42,23 @@ export async function query(text, params) {
   return pool.query(text, params);
 }
 
+export async function withTransaction(callback) {
+  if (!connectionString) {
+    throw new Error('DATABASE_URL chưa được set trên Render.');
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await callback((text, params) => client.query(text, params));
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export default pool;

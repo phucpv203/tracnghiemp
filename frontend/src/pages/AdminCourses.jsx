@@ -1,4 +1,4 @@
-import { useEffect, useState, useContext } from 'react';
+import { useEffect, useRef, useState, useContext } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AuthContext } from '../App';
 import { apiService } from '../services/apiService';
@@ -20,39 +20,65 @@ export default function AdminCourses() {
   const [importMessage, setImportMessage] = useState('');
   const [deletingCourseId, setDeletingCourseId] = useState(null);
   const [toast, setToast] = useState(null);
+  const searchTimerRef = useRef(null);
+  const searchRequestRef = useRef(0);
 
-  const fetchCourses = (search) => {
-    apiService.getAdminCourses(search || undefined).then((res) => setCourses(res.courses || []));
+  const fetchCourses = async (search) => {
+    const requestId = ++searchRequestRef.current;
+    try {
+      const res = await apiService.getAdminCourses(search || undefined);
+      if (requestId === searchRequestRef.current) setCourses(res.courses || []);
+    } catch (error) {
+      if (requestId === searchRequestRef.current) {
+        setToast({ message: error.message || 'Lỗi khi tải danh sách môn học.', type: 'error' });
+        setTimeout(() => setToast(null), 3000);
+      }
+    }
   };
 
   useEffect(() => {
     fetchCourses();
+    return () => {
+      clearTimeout(searchTimerRef.current);
+      searchRequestRef.current++;
+    };
   }, []);
 
   const handleSearch = (e) => {
     const value = e.target.value;
     setSearchTerm(value);
-    fetchCourses(value);
+    clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(() => fetchCourses(value), 300);
   };
 
   const create = async () => {
-    const res = await apiService.createCourse({ ...newCourse, is_hidden: newCourse.is_hidden });
-    setCourses((s) => [...s, res.course]);
-    setNewCourse({ title: '', description: '', requiredScore: 20, questionType: 'choice', is_hidden: false });
-    setToast({ message: 'Đã tạo môn học mới!', type: 'success' });
-    setTimeout(() => setToast(null), 3000);
+    try {
+      const res = await apiService.createCourse({ ...newCourse, is_hidden: newCourse.is_hidden });
+      setCourses((s) => [...s, res.course]);
+      setNewCourse({ title: '', description: '', requiredScore: 20, questionType: 'choice', is_hidden: false });
+      setToast({ message: 'Đã tạo môn học mới!', type: 'success' });
+      setTimeout(() => setToast(null), 3000);
+    } catch (error) {
+      setToast({ message: error.message || 'Lỗi khi tạo môn học.', type: 'error' });
+      setTimeout(() => setToast(null), 3000);
+    }
   };
 
   const update = async (id) => {
-    const title = document.getElementById(`title-${id}`).value;
-    const description = document.getElementById(`description-${id}`).value;
-    const requiredScore = Number(document.getElementById(`required-${id}`).value);
-    const questionType = document.getElementById(`qtype-${id}`).value;
-    const is_hidden = Boolean(document.getElementById(`hidden-${id}`).checked);
-    const res = await apiService.updateCourse(id, { title, description, requiredScore, questionType, is_hidden });
-    setCourses((s) => s.map((c) => (c.id === id ? res.course : c)));
-    setToast({ message: 'Đã cập nhật môn học!', type: 'success' });
-    setTimeout(() => setToast(null), 3000);
+    try {
+      const title = document.getElementById(`title-${id}`).value;
+      const description = document.getElementById(`description-${id}`).value;
+      const requiredScore = document.getElementById(`required-${id}`).value;
+      const questionType = document.getElementById(`qtype-${id}`).value;
+      const is_hidden = Boolean(document.getElementById(`hidden-${id}`).checked);
+      const res = await apiService.updateCourse(id, { title, description, requiredScore, questionType, is_hidden });
+      setCourses((s) => s.map((c) => (c.id === id ? res.course : c)));
+      setToast({ message: 'Đã cập nhật môn học!', type: 'success' });
+      setTimeout(() => setToast(null), 3000);
+    } catch (error) {
+      setToast({ message: error.message || 'Lỗi khi cập nhật môn học.', type: 'error' });
+      setTimeout(() => setToast(null), 3000);
+    }
   };
 
   const importQuestions = async () => {
@@ -215,8 +241,10 @@ export default function AdminCourses() {
               Import câu hỏi
             </Button>
             {importMessage && (
-              <p className="text-sm text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                <CheckCircle size={16} weight="fill" className="text-success-600" />
+              <p className={`text-sm flex items-center gap-1 ${importMessage.startsWith('Lỗi') ? 'text-danger-600 dark:text-danger-400' : 'text-slate-700 dark:text-slate-300'}`}>
+                {importMessage.startsWith('Lỗi')
+                  ? <WarningCircle size={16} weight="fill" className="text-danger-600" />
+                  : <CheckCircle size={16} weight="fill" className="text-success-600" />}
                 {importMessage}
               </p>
             )}
