@@ -139,6 +139,7 @@ export const apiService = {
   toggleFavorite: (courseId) => request('/favorites/toggle', { method: 'POST', body: JSON.stringify({ courseId }) }),
 
   // ===== Admin =====
+  getAdminStats: () => request('/admin/stats'),
   getUsers: (searchTerm, options = {}) => {
     const query = searchTerm ? `?search=${encodeURIComponent(searchTerm)}` : '';
     return request(`/admin/users${query}`, options);

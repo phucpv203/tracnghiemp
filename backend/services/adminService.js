@@ -230,6 +230,66 @@ export async function listCourses() {
   return result.rows;
 }
 
+export async function getAdminStats() {
+  const [statsResult, recentUsersResult, paymentTableResult] = await Promise.all([
+    query(
+      `SELECT
+         (SELECT COUNT(*)::int FROM users) AS "totalUsers",
+         (SELECT COUNT(*)::int FROM users WHERE created_at >= now() - interval '30 days') AS "newUsersLast30Days",
+         (SELECT COUNT(*)::int FROM courses) AS "totalCourses",
+         (SELECT COUNT(*)::int FROM courses WHERE is_hidden = false) AS "visibleCourses",
+         (SELECT COUNT(*)::int FROM questions) AS "totalQuestions",
+         (SELECT COUNT(*)::int FROM user_progress WHERE status = 'completed') AS "completedProgress",
+         (SELECT COUNT(*)::int FROM user_progress WHERE status = 'learning') AS "learningProgress"`
+    ),
+    query(
+      `SELECT id, name, email, created_at
+       FROM users
+       ORDER BY created_at DESC, id DESC
+       LIMIT 5`
+    ),
+    query(`SELECT to_regclass('payment_history') IS NOT NULL AS available`),
+  ]);
+
+  const paymentsAvailable = paymentTableResult.rows[0].available;
+  let paymentStats = {
+    paidPayments: null,
+    pendingPayments: null,
+    paidRevenue: null,
+  };
+  let recentPayments = [];
+
+  if (paymentsAvailable) {
+    const [paymentStatsResult, recentPaymentsResult] = await Promise.all([
+      query(
+        `SELECT
+           COUNT(*) FILTER (WHERE status = 'paid')::int AS "paidPayments",
+           COUNT(*) FILTER (WHERE status = 'pending')::int AS "pendingPayments",
+           COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::numeric AS "paidRevenue"
+         FROM payment_history`
+      ),
+      query(
+        `SELECT order_code, amount, points, status, created_at, buyer_name
+         FROM payment_history
+         ORDER BY created_at DESC, id DESC
+         LIMIT 5`
+      ),
+    ]);
+    paymentStats = paymentStatsResult.rows[0];
+    recentPayments = recentPaymentsResult.rows;
+  }
+
+  const stats = { ...statsResult.rows[0], ...paymentStats };
+  return {
+    stats: Object.fromEntries(
+      Object.entries(stats).map(([key, value]) => [key, value === null ? null : Number(value)])
+    ),
+    recentUsers: recentUsersResult.rows,
+    recentPayments,
+    paymentsAvailable,
+  };
+}
+
 export async function createCourse(data) {
   validateCourseData(data);
   const slug = data.slug || slugify(data.title);

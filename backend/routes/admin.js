@@ -8,6 +8,7 @@ import {
   deleteUserDevice,
   listCourses,
   searchCourses,
+  getAdminStats,
   createCourse,
   updateCourse,
   deleteCourse,
@@ -38,6 +39,14 @@ function sendAdminError(res, error) {
 router.use(requireAuth, requireAdmin);
 
 // Users
+router.get('/stats', async (req, res) => {
+  try {
+    res.json(await getAdminStats());
+  } catch (error) {
+    sendAdminError(res, error);
+  }
+});
+
 router.get('/users', async (req, res) => {
   try {
     const { search } = req.query;
