@@ -41,7 +41,7 @@ export default function TopUpPage() {
         try {
           const result = await apiService.checkPayment(orderCode);
           if (result.status === 'paid') {
-            showToast(`✅ Nạp ${result.points} điểm thành công qua PayOS!`, 'success');
+            showToast(`✅ Nạp ${result.points} điểm thành công qua ${result.gateway === 'apipay' ? 'ApiPay' : 'PayOS'}!`, 'success');
             setTimeout(() => {
               setToast(null);
               window.history.replaceState({}, '', window.location.origin + window.location.pathname + '#/trang-chu');
@@ -64,6 +64,9 @@ export default function TopUpPage() {
     try {
       const result = await apiService.createPayment(pkg.points);
       if (result.checkoutUrl) {
+        showToast(result.gateway === 'apipay'
+          ? 'Đang chuyển sang cổng dự phòng ApiPay.'
+          : 'Đang chuyển đến cổng thanh toán PayOS.', 'info');
         window.location.href = result.checkoutUrl;
       } else {
         throw new Error('Không nhận được link thanh toán.');

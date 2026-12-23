@@ -6,6 +6,7 @@ import examRoutes from './routes/exams.js';
 import progressRoutes from './routes/progress.js';
 import adminRoutes from './routes/admin.js';
 import payosRoutes from './routes/payos.js';
+import apipayRoutes from './routes/apipay.js';
 import favoritesRoutes from './routes/favorites.js';
 import notesRoutes from './routes/notes.js';
 import settingsRoutes from './routes/settings.js';
@@ -41,7 +42,12 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  verify: (req, _res, buffer) => {
+    req.rawBody = buffer;
+  },
+}));
 
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
@@ -51,6 +57,7 @@ app.use('/exams', examRoutes);
 app.use('/progress', progressRoutes);
 app.use('/admin', adminRoutes);
 app.use('/payos', payosRoutes);
+app.use('/apipay', apipayRoutes);
 app.use('/favorites', favoritesRoutes);
 app.use('/notes', notesRoutes);
 app.use('/settings', settingsRoutes);

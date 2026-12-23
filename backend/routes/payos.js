@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { query } from '../services/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { createPaymentLink, getPaymentInfo, verifyWebhookSignature } from '../services/payosService.js';
+import { createPaymentLink as createApiPayPaymentLink, getPaymentInfo as getApiPayPaymentInfo } from '../services/apipayService.js';
 
 const router = Router();
 
@@ -43,29 +44,48 @@ router.post('/create-payment', requireAuth, async (req, res) => {
       [userId, orderCode, amount, points, user.name, user.email]
     );
 
-    // Gọi PayOS tạo link thanh toán
+    // Ưu tiên PayOS; tự động chuyển sang ApiPay nếu PayOS không tạo được link.
     const baseUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
     // App dùng HashRouter nên path phải có /#/ để React Router nhận diện
-    const result = await createPaymentLink({
-      orderCode,
-      amount,
-      description: `Nạp ${points} điểm`,
-      returnUrl: `${baseUrl}/#/topup`,
-      cancelUrl: `${baseUrl}/#/topup`,
-      buyerName: user.name,
-      buyerEmail: user.email,
-    });
+    let gateway = 'payos';
+    let result;
+    try {
+      result = await createPaymentLink({
+        orderCode,
+        amount,
+        description: `Nạp ${points} điểm`,
+        returnUrl: `${baseUrl}/#/topup`,
+        cancelUrl: `${baseUrl}/#/topup`,
+        buyerName: user.name,
+        buyerEmail: user.email,
+      });
+    } catch (payosError) {
+      console.error('[PayOS] Create payment failed, trying ApiPay:', payosError.message);
+      try {
+        gateway = 'apipay';
+        result = await createApiPayPaymentLink({
+          orderCode,
+          amount,
+          description: `Nap ${points} diem`,
+          redirectUrl: `${baseUrl}/#/topup`,
+        });
+      } catch (apipayError) {
+        console.error('[ApiPay] Fallback create payment failed:', apipayError.message);
+        throw apipayError;
+      }
+    }
 
-    // Cập nhật payment_link_id
+    // Cập nhật cổng và mã yêu cầu thanh toán
     await query(
-      'UPDATE payment_history SET payment_link_id = $1 WHERE order_code = $2',
-      [result.paymentLinkId, orderCode]
+      'UPDATE payment_history SET payment_link_id = $1, gateway = $2 WHERE order_code = $3',
+      [result.paymentLinkId, gateway, orderCode]
     );
 
     res.json({
       checkoutUrl: result.checkoutUrl,
       orderCode,
       paymentLinkId: result.paymentLinkId,
+      gateway,
     });
   } catch (error) {
     console.error('[PayOS] Create payment error:', error);
@@ -92,11 +112,17 @@ router.get('/check-payment/:orderCode', requireAuth, async (req, res) => {
 
     const payment = result.rows[0];
 
-    // Nếu đang pending, query PayOS để lấy trạng thái mới nhất
+    // Nếu đang pending, query đúng cổng để lấy trạng thái mới nhất
     if (payment.status === 'pending' && payment.payment_link_id) {
       try {
-        const info = await getPaymentInfo(payment.payment_link_id);
-        if (info.status === 'PAID' && payment.status !== 'paid') {
+        const gateway = payment.gateway || 'payos';
+        const info = gateway === 'apipay'
+          ? await getApiPayPaymentInfo(payment.payment_link_id)
+          : await getPaymentInfo(payment.payment_link_id);
+        const isPaid = gateway === 'apipay' ? info.status === 'COMPLETED' : info.status === 'PAID';
+        const isCancelled = gateway === 'apipay' ? ['EXPIRED', 'CANCELLED'].includes(info.status) : info.status === 'CANCELLED';
+
+        if (isPaid && payment.status !== 'paid') {
           // Thanh toán thành công → cộng điểm
           await query(
             'UPDATE payment_history SET status = $1, paid_at = NOW(), updated_at = NOW() WHERE order_code = $2',
@@ -107,7 +133,7 @@ router.get('/check-payment/:orderCode', requireAuth, async (req, res) => {
             [payment.points, req.user.id]
           );
           payment.status = 'paid';
-        } else if (info.status === 'CANCELLED' && payment.status === 'pending') {
+        } else if (isCancelled && payment.status === 'pending') {
           await query(
             'UPDATE payment_history SET status = $1, updated_at = NOW() WHERE order_code = $2',
             ['cancelled', orderCode]
@@ -125,6 +151,7 @@ router.get('/check-payment/:orderCode', requireAuth, async (req, res) => {
       points: payment.points,
       amount: payment.amount,
       paidAt: payment.paid_at,
+      gateway: payment.gateway || 'payos',
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
