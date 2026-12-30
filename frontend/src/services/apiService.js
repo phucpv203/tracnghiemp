@@ -111,6 +111,16 @@ export const apiService = {
   logout: () => request('/auth/logout', { method: 'POST' }),
   replaceDevice: (payload) => request('/auth/replace-device', { method: 'POST', body: JSON.stringify(payload) }),
 
+  // ===== User account =====
+  getAccountProfile: () => request('/account/profile'),
+  updateAccountProfile: (payload) => request('/account/profile', { method: 'PATCH', body: JSON.stringify(payload) }),
+  changeAccountPassword: (payload) => request('/account/password', { method: 'POST', body: JSON.stringify(payload) }),
+  requestEmailChange: (payload) => request('/account/email-change/request', { method: 'POST', body: JSON.stringify(payload) }),
+  verifyEmailChange: (payload) => request('/account/email-change/verify', { method: 'POST', body: JSON.stringify(payload) }),
+  getAccountDevices: () => request('/account/devices'),
+  revokeAccountDevice: (deviceId) => request(`/account/devices/${deviceId}`, { method: 'DELETE' }),
+  getAccountHistory: () => request('/account/history'),
+
   // ===== Courses =====
   getCourses: () => request('/courses'),
   getCourseDetail: (courseId) => request(`/courses/${courseId}`),

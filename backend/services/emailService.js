@@ -15,6 +15,13 @@ if (!RESEND_API_KEY) {
 }
 
 const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
+const escapeHtml = (value) => String(value || '').replace(/[&<>"']/g, (character) => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+}[character]));
 
 /**
  * Gửi email OTP xác thực
@@ -71,6 +78,37 @@ export async function sendVerificationEmail(email, otp, name) {
     console.error('[email] Send verification email error:', error);
     throw error;
   }
+}
+
+export async function sendEmailChangeOtpEmail(email, otp, name) {
+  if (!resend) {
+    console.log(`[email] Mock: Gửi email-change OTP ${otp} đến ${email}`);
+    return { id: 'mock' };
+  }
+
+  const { data, error } = await resend.emails.send({
+    from: `Hệ thống ôn thi <${EMAIL_FROM}>`,
+    to: email,
+    subject: 'Xác nhận email mới',
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px;">
+        <h1 style="color: #1e293b; font-size: 24px;">Xác nhận email mới</h1>
+        <div style="background: #f8fafc; border-radius: 16px; padding: 32px; border: 1px solid #e2e8f0;">
+          <p style="color: #475569; font-size: 14px;">Xin chào ${escapeHtml(name || email)},</p>
+          <p style="color: #475569; font-size: 14px;">Nhập mã OTP dưới đây để xác nhận địa chỉ email mới cho tài khoản:</p>
+          <p style="text-align: center; font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #0f172a;">${otp}</p>
+          <p style="color: #64748b; font-size: 13px;">Mã có hiệu lực trong 5 phút. Nếu bạn không yêu cầu thay đổi này, hãy bỏ qua email.</p>
+        </div>
+      </div>
+    `,
+  });
+
+  if (error) {
+    console.error('[email] Send email change OTP error:', error);
+    throw new Error('Không thể gửi email xác nhận địa chỉ mới.');
+  }
+  console.log('[email] Sent email change OTP:', data?.id);
+  return data;
 }
 
 /**

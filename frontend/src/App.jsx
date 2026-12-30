@@ -18,6 +18,7 @@ import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import DeviceChangeOtpPage from './pages/DeviceChangeOtpPage';
 import ContactPage from './pages/ContactPage';
 import DashboardPage from './pages/DashboardPage';
+import AccountPage from './pages/AccountPage';
 import StudyPage from './pages/StudyPage';
 import GuestStudyPage from './pages/GuestStudyPage';
 import TopUpPage from './pages/TopUpPage';
@@ -176,6 +177,15 @@ function App() {
     navigate(userData.role === 'admin' ? '/admin' : '/trang-chu');
   };
 
+  const updateUser = useCallback((updates) => {
+    setUser((current) => {
+      if (!current) return current;
+      const updated = { ...current, ...updates };
+      authService.saveUser(updated);
+      return updated;
+    });
+  }, []);
+
   const onLogout = async () => {
     try {
       await apiService.logout();
@@ -203,7 +213,7 @@ function App() {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, onLogin, onLogout }}>
+    <AuthContext.Provider value={{ user, loading, onLogin, onLogout, updateUser }}>
       <ThemeContext.Provider value={{ dark, toggleTheme, seasonalTheme, setSeasonalTheme }}>
         <div className="min-h-screen bg-stone-100 dark:bg-slate-900 text-slate-900 dark:text-slate-100 transition-colors duration-200">
           <Routes>
@@ -214,6 +224,14 @@ function App() {
           <Route path="/device-change-otp" element={user ? <Navigate to="/trang-chu" replace /> : <DeviceChangeOtpPage />} />
           <Route path="/lien-he" element={<ContactPage />} />
           <Route path="/trang-chu" element={<DashboardPage />} />
+          <Route
+            path="/tai-khoan"
+            element={
+              <ProtectedRoute>
+                <AccountPage />
+              </ProtectedRoute>
+            }
+          />
           <Route path="/preview/:courseId" element={<GuestStudyPage />} />
           <Route
             path="/admin"

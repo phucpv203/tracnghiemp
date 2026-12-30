@@ -19,6 +19,9 @@ Kiến trúc: **1 repo (monorepo)** → FE deploy GitHub Pages, BE deploy Render
    - `backend/db/migration-seasonal-theme.sql` (lưu giao diện theo mùa do Admin chọn)
    - `backend/db/migration-seasonal-theme-default.sql` (đặt về giao diện mặc định nếu trước đó đã bật Noel)
    - `backend/db/migration-token-version.sql` (thêm cột `token_version` để hỗ trợ "1 tài khoản 1 thiết bị")
+   - `backend/db/migration-user-devices.sql` (lưu thiết bị đăng nhập để người dùng quản lý phiên)
+   - `backend/db/migration-payment-history.sql` (lưu lịch sử nạp điểm)
+   - `backend/db/migration-account-management.sql` (tạo bảng OTP xác nhận đổi email trong trang tài khoản)
    - `backend/db/add-user.sql` (tạo user mẫu: `admin@tracnghiem.com` / `admin123` và `user@tracnghiem.com` / `user123`)
 3. **Project Settings → Database** → copy **Connection string (Transaction mode, port 6543)**.
    ```

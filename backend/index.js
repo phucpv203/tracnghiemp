@@ -10,6 +10,7 @@ import apipayRoutes from './routes/apipay.js';
 import favoritesRoutes from './routes/favorites.js';
 import notesRoutes from './routes/notes.js';
 import settingsRoutes from './routes/settings.js';
+import accountRoutes from './routes/account.js';
 
 const app = express();
 
@@ -61,6 +62,7 @@ app.use('/apipay', apipayRoutes);
 app.use('/favorites', favoritesRoutes);
 app.use('/notes', notesRoutes);
 app.use('/settings', settingsRoutes);
+app.use('/account', accountRoutes);
 
 app.get('/', (req, res) =>
   res.json({ message: 'Quiz API Gateway is running', env: process.env.NODE_ENV || 'development' })

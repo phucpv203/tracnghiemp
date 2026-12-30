@@ -279,6 +279,9 @@ export default function DashboardPage() {
                     Nạp thêm điểm
                   </Button>
                 </div>
+                <Link to="/tai-khoan">
+                  <Button variant="secondary">Tài khoản</Button>
+                </Link>
                 <Button variant="primary" onClick={onLogout}>
                   <SignOut size={16} weight="bold" />
                   Đăng xuất
