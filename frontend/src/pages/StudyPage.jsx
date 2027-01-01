@@ -26,7 +26,7 @@ function shuffleArray(arr) {
 }
 
 /** Study Question Badge */
-function StudyBadge({ num, isCurrent, isCorrect, isWrong, isUnanswered, onClick }) {
+function StudyBadge({ num, index, isCurrent, isCorrect, isWrong, isUnanswered, onClick }) {
   let itemBg, badgeClass;
   if (isCorrect) {
     itemBg = 'bg-primary-100 dark:bg-primary-900/40';
@@ -48,6 +48,7 @@ function StudyBadge({ num, isCurrent, isCorrect, isWrong, isUnanswered, onClick 
       className={`flex flex-col items-center gap-1 p-2 w-14 rounded-xl transition cursor-pointer flex-shrink-0 ${itemBg}`}
       aria-label={`Câu ${num}`}
       aria-current={isCurrent ? 'true' : undefined}
+      data-index={index}
     >
       <span className={`w-8 h-8 flex items-center justify-center rounded-full text-sm font-bold ${badgeClass}`}>
         {num}
@@ -176,11 +177,14 @@ export default function StudyPage() {
       const currentItem = questionListRef.current.querySelector(`[data-index="${currentQuestionIndex}"]`);
       if (currentItem) {
         const container = questionListRef.current;
-        const scrollAmount = currentItem.offsetLeft - container.offsetLeft - container.clientWidth / 2 + currentItem.clientWidth / 2;
+        const itemLeft = currentItem.getBoundingClientRect().left
+          - container.getBoundingClientRect().left
+          + container.scrollLeft;
+        const scrollAmount = itemLeft - container.clientWidth / 2 + currentItem.clientWidth / 2;
         container.scrollTo({ left: scrollAmount, behavior: 'smooth' });
       }
     }
-  }, [currentQuestionIndex, listQuestions.length]);
+  }, [currentQuestionIndex, listQuestions]);
 
   // Keyboard shortcuts
   const handleKeyDown = useCallback((e) => {
@@ -418,11 +422,11 @@ export default function StudyPage() {
                 <StudyBadge
                   key={q.id}
                   num={index + 1}
+                  index={index}
                   isCurrent={index === currentQuestionIndex}
                   isCorrect={isCorrect}
                   isWrong={isWrong}
                   onClick={() => handleGoToQuestion(index)}
-                  data-index={index}
                 />
               );
             })}
