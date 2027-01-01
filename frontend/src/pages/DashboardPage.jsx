@@ -17,6 +17,56 @@ import {
   WarningCircle, ChalkboardTeacher, ArrowRight
 } from '@phosphor-icons/react';
 
+const EXAM_QUESTION_COUNTS = [20, 40, 80, 90];
+
+function formatExamDuration(questionCount) {
+  const totalSeconds = questionCount * 40;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+function ExamDropdown({ courseId, isFillExam, navigate }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const menuId = `exam-options-${courseId}`;
+
+  return (
+    <div className="relative">
+      <Button
+        size="sm"
+        variant="success"
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        aria-controls={menuId}
+        onClick={() => setIsOpen((open) => !open)}
+      >
+        <Exam size={14} weight="bold" />
+        Thi thử
+      </Button>
+      {isOpen && (
+        <div
+          id={menuId}
+          role="menu"
+          className="absolute left-0 top-full z-50 mt-2 min-w-52 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-slate-800"
+        >
+          {EXAM_QUESTION_COUNTS.map((questionCount) => (
+            <button
+              key={questionCount}
+              type="button"
+              role="menuitem"
+              onClick={() => navigate(`/${isFillExam ? 'fill-exam' : 'exam'}/${courseId}?questions=${questionCount}`)}
+              className="flex w-full items-center justify-between gap-4 rounded-xl px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <span>{questionCount} câu</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">{formatExamDuration(questionCount)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const { user, onLogout } = useContext(AuthContext);
   const navigate = useNavigate();
@@ -437,10 +487,7 @@ export default function DashboardPage() {
                           <BookOpen size={14} weight="bold" />
                           Ôn tập
                         </Button>
-                        <Button size="sm" variant="success" onClick={() => navigate(`/fill-exam/${course.id}`)}>
-                          <Exam size={14} weight="bold" />
-                          Thi thử
-                        </Button>
+                        <ExamDropdown courseId={course.id} isFillExam navigate={navigate} />
                       </>
                     ) : (
                       <>
@@ -448,10 +495,7 @@ export default function DashboardPage() {
                           <BookOpen size={14} weight="bold" />
                           Ôn tập
                         </Button>
-                        <Button size="sm" variant="success" onClick={() => navigate(`/exam/${course.id}`)}>
-                          <Exam size={14} weight="bold" />
-                          Thi thử
-                        </Button>
+                        <ExamDropdown courseId={course.id} navigate={navigate} />
                       </>
                     )}
                   </div>

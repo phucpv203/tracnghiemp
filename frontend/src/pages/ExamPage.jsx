@@ -10,7 +10,7 @@
  * - Lưu kết quả vào database
  * - Refactor: uses pure React JSX (no DOM manipulation)
  */
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { apiService } from '../services/apiService';
 import { Button, Card, Skeleton } from '../components/ui';
@@ -98,12 +98,17 @@ function AnswerOption({ answer, displayIndex, isSelected, isSubmitted, isCorrect
 export default function ExamPage() {
   const { courseId } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedQuestionCount = Number(searchParams.get('questions'));
+  const questionCount = [20, 40, 80, 90].includes(requestedQuestionCount)
+    ? requestedQuestionCount
+    : undefined;
 
   const [exam, setExam] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState({});
-  const [timeLeft, setTimeLeft] = useState(45 * 60);
+  const [timeLeft, setTimeLeft] = useState(0);
   const [submitted, setSubmitted] = useState(false);
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -118,10 +123,11 @@ export default function ExamPage() {
   useEffect(() => {
     const loadExam = async () => {
       try {
-        const data = await apiService.getExam(courseId);
+        const data = await apiService.getExam(courseId, questionCount);
         const examData = data.exam;
         setExam(examData);
         setQuestions(examData.data || []);
+        setTimeLeft((examData.data || []).length * 40);
 
         const initialAnswers = {};
         const correct = {};
@@ -150,18 +156,18 @@ export default function ExamPage() {
       }
     };
     loadExam();
-  }, [courseId, navigate]);
+  }, [courseId, navigate, questionCount]);
 
   // Timer
   useEffect(() => {
-    if (!submitted && timeLeft > 0) {
+    if (questions.length > 0 && !submitted && timeLeft > 0) {
       const timer = setTimeout(() => setTimeLeft(timeLeft - 1), 1000);
       return () => clearTimeout(timer);
     }
-    if (timeLeft === 0 && !submitted) {
+    if (questions.length > 0 && timeLeft === 0 && !submitted) {
       handleSubmit();
     }
-  }, [timeLeft, submitted]);
+  }, [timeLeft, submitted, questions.length]);
 
   // Keyboard shortcuts
   const handleKeyDown = useCallback((e) => {

@@ -140,7 +140,8 @@ export const apiService = {
   checkPayment: (orderCode) => request(`/payos/check-payment/${orderCode}`),
 
   // ===== Exams =====
-  getExam: (courseId) => request(`/exams/${courseId}`),
+  getExam: (courseId, questionCount) =>
+    request(`/exams/${courseId}${questionCount ? `?questions=${questionCount}` : ''}`),
   submitExam: (courseId, answers) =>
     request(`/exams/${courseId}/submit`, { method: 'POST', body: JSON.stringify({ answers }) }),
 

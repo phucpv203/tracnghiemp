@@ -50,7 +50,11 @@ router.get('/:courseId', async (req, res) => {
       const j = Math.floor(Math.random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    const selectedQuestions = shuffled.slice(0, course.question_type === 'fill' ? 20 : 80);
+    const requestedQuestionCount = Number(req.query.questions);
+    const questionCount = [20, 40, 80, 90].includes(requestedQuestionCount)
+      ? requestedQuestionCount
+      : course.question_type === 'fill' ? 20 : 80;
+    const selectedQuestions = shuffled.slice(0, questionCount);
 
     const exam = {
       courseId: course.id,
